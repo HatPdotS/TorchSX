@@ -50,13 +50,15 @@ FRAMES_FILE = "frames.json"
 #: One observation.  ``I_obs``, ``bg`` and ``sigma`` are in photons (divided by
 #: the detector gain; ``bg`` summed over the ``n_pix`` pixels of the disk),
 #: ``background`` and ``peak`` are the stream's per-pixel ADU values, ``q`` the
-#: lab-frame unit scattering vector.  Every field is four bytes wide.
+#: lab-frame unit scattering vector, ``err_a, err_b`` the source's variance law of
+#: ``I_obs`` in photons (0 where it records none).  Every field is four
+#: bytes wide.
 RECORD = np.dtype([
     ("I_obs", "<f4"), ("bg", "<f4"), ("sigma", "<f4"),
     ("hkl_idx", "<i4"), ("panel_id", "<i4"),
     ("fs", "<f4"), ("ss", "<f4"), ("peak", "<f4"), ("background", "<f4"),
     ("ewald_offset", "<f4"), ("qx", "<f4"), ("qy", "<f4"), ("qz", "<f4"),
-    ("n_pix", "<f4"),
+    ("n_pix", "<f4"), ("err_a", "<f4"), ("err_b", "<f4"),
 ])
 RECORD_WIDTH = len(RECORD.names)
 _COL = {name: i for i, name in enumerate(RECORD.names)}
@@ -463,6 +465,7 @@ class PreparedStore:
             sigma=col("sigma") if self.obs_info.has_sigma else None,
             q_dir=f[:, _COL["qx"]:_COL["qz"] + 1].contiguous(),
             n_pix=col("n_pix"),
+            obs_noise=f[:, _COL["err_a"]:_COL["err_b"] + 1].contiguous(),
             beam_energy=t["energy"][cid],
             crystal_res=t["res"][cid],
             crystal_feat=t["feat"],

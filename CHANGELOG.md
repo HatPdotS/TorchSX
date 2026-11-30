@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `--detector-noise probixi` takes the variance of each observation from the database instead of fitting one: `Var(y | S) = A + B S` for the model-subtracted count `y` at true signal `S`, from the optional reflection columns `err_a` (ADU²) and `err_b` (ADU), converted to photons with the run's gain. A relative (`S^2`) term is the scale model's scatter, not the source's. The terms are fixed. The likelihood then carries no background-variance factor (`A` holds the background estimate's variance); a row without a positive `err_a` and `err_b` keeps the plain model with the factor the run would have used. Needs `--background model`. The prepared store gains two fields per observation (64 bytes); prepared caches are rebuilt.
 - `merged_half1.mtz` and `merged_half2.mtz` always hold the same estimator as `merged.mtz`. With `--estimator posterior` they held the pooled merge. `merged.metrics.json` records `split_half_posterior` in place of `split_half_pooled` and `split_half_posterior_shared_prior`.
 - `merged.metrics.json` records the plain and the flat CC1/2 of the half files as `split_half_files`, overall and per shell, as `torchsx.merge-stats` computes them.
 - The moment estimators (`wls`, `pooled`, `mean`) keep a reflection measured once. They dropped reflections with fewer than two observations, so the `wls` product held fewer reflections than the posterior product. `mean` has no sigma for such a reflection and its amplitude is not written.

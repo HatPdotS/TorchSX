@@ -22,7 +22,8 @@ construction.  ``A = 0, B = 1`` is the plain model; the initial values are that 
 to a negligible ``A0``.
 
 There is no term in ``lam^2``: that is the multiplicative scatter's variance law,
-and the two cannot be told apart.
+and the two cannot be told apart.  :class:`ProbixiNoise` has none either: it takes
+``A`` and ``B`` fixed from the source's own record of each observation.
 
 Per panel, A and B are not hardware constants.  Within one panel the observations
 span a narrow range of V, so only ``A + B V`` is identified and the two trade; and
@@ -52,7 +53,7 @@ import torch
 import torch.nn as nn
 from torch import Tensor
 
-__all__ = ["DetectorNoise"]
+__all__ = ["DetectorNoise", "ProbixiNoise", "SourceTerms", "noise_from_config"]
 
 #: ``(min, max)`` of each term: A in photons^2, B dimensionless
 BOUNDS = {"A": (1e-4, 1e4), "B": (0.02, 100.0)}
@@ -116,6 +117,10 @@ class DetectorNoise(nn.Module):
         for t, (lo, hi) in BOUNDS.items():
             getattr(self, f"log_{t}").clamp_(math.log(lo), math.log(hi))
 
+    def obs_terms(self, meta) -> tuple[Tensor, Tensor]:
+        """``(A, B)`` per observation of ``meta``."""
+        return self.terms_obs(self.groups(meta), meta.hkl_idx.numel(), meta.hkl_idx.device)
+
     def terms_obs(self, group: Tensor | None, n: int, device=None) -> tuple[Tensor, Tensor]:
         """``(A, B)`` per observation, differentiable in the fitted terms."""
         if group is None:
@@ -126,3 +131,70 @@ class DetectorNoise(nn.Module):
     def values(self) -> dict:
         """Current ``A, B`` per group, for logging."""
         return {t: getattr(self, f"log_{t}").detach().exp().cpu().tolist() for t in TERMS}
+
+
+class SourceTerms(tuple):
+    """``(A', B)`` of :class:`ProbixiNoise`, with ``A' = A - B bg``: the law holds for ``S >= 0`` only."""
+
+
+class ProbixiNoise(nn.Module):
+    """The source's own variance law per observation, ``V = A + B S``: fixed, not fitted.
+
+    probixi records, per reflection, the variance of the model-subtracted count
+    ``y = n - bg`` given its true signal ``S`` (``err_a``, ``err_b``; the store holds
+    them in photons, :attr:`ObsInfo.obs_noise`).  ``A`` is the variance at zero
+    signal (background, read noise, the background estimate, pixel correlations),
+    ``B`` the variance per unit signal (1 for a counting detector at its true gain).
+    A relative variance (``S^2``) is the multiplicative scatter's, as for
+    :class:`DetectorNoise`.
+
+    The quadrature forms ``V = A' + B (lam + sig_b2)`` with ``lam = S + bg``.  ``A``
+    holds the background estimate's variance, so the likelihood carries no
+    background-variance factor of its own (``sig_b2 = 0``, enforced by
+    :class:`~torchsx.nn.objective.MarginalNLL`) and :meth:`obs_terms` returns
+    ``A' = A - B bg`` as :class:`SourceTerms`.
+
+    A row without a usable record (``A`` or ``B`` not positive, or not finite) takes
+    the plain model, ``V = lam + fallback_bvf * bg`` (the variance factor the run
+    would otherwise have used).
+    """
+
+    kind = "probixi"
+
+    def __init__(self, fallback_bvf: float = 0.0) -> None:
+        super().__init__()
+        self.fallback_bvf = float(fallback_bvf)
+
+    def config(self) -> dict:
+        return {"kind": self.kind, "fallback_bvf": self.fallback_bvf}
+
+    @classmethod
+    def from_config(cls, cfg: dict) -> "ProbixiNoise":
+        return cls(float(cfg.get("fallback_bvf", 0.0)))
+
+    def obs_terms(self, meta) -> SourceTerms:
+        """``(A', B)`` per observation of ``meta`` (no gradient)."""
+        rec, bg = getattr(meta, "obs_noise", None), getattr(meta, "bg", None)
+        if rec is None or bg is None:
+            raise ValueError("--detector-noise probixi needs the per-observation variance of an "
+                             "on-disk prepared store (probixi err_a, err_b)")
+        A, B = rec[:, 0], rec[:, 1]
+        ok = torch.isfinite(A) & (A > 0) & torch.isfinite(B) & (B > 0)
+        lam0 = bg.clamp(min=1e-6)
+        A = torch.where(ok, A, lam0 + self.fallback_bvf * bg.clamp(min=0.0))
+        B = torch.where(ok, B, torch.ones_like(B))
+        return SourceTerms((A - B * bg, B))
+
+    @torch.no_grad()
+    def project(self) -> None:
+        pass
+
+    def values(self) -> dict:
+        return {}
+
+
+def noise_from_config(cfg: dict) -> nn.Module:
+    """The noise module a checkpoint's ``detector_noise.config`` describes."""
+    if cfg.get("kind") == ProbixiNoise.kind:
+        return ProbixiNoise.from_config(cfg)
+    return DetectorNoise.from_config(cfg)

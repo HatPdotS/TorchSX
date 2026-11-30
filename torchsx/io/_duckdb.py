@@ -89,6 +89,9 @@ _OBS_EXTRA = (
     ("n_pixels", "n_pixels", torch.float32, 0.0),
     ("background_model", "background_model", torch.float32, float("nan")),
     ("background_model_var", "background_model_var", torch.float32, float("nan")),
+    # the observation's own variance law Var(y | S) = err_a + err_b S (ADU)
+    ("err_a", "err_a", torch.float32, float("nan")),
+    ("err_b", "err_b", torch.float32, float("nan")),
 )
 
 
