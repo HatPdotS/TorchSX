@@ -93,8 +93,9 @@ torchsx.merge RUN/best.pt --split dark=dark.stream --split light=light.stream -o
 ```
 
 Merges the given streams with a trained network. The checkpoint supplies the
-network, the Wilson surface, the measurement settings (radii, gain, detector
-noise) and the seed for the halves; `--int-radius`, `--gain` and
+network, the measurement settings (radii, gain, detector noise) and the seed
+for the halves; each state's Wilson surface is solved on the observations
+being merged (see [Intensity prior](#intensity-prior)); `--int-radius`, `--gain` and
 `--merge-friedel` override them. `--tether-report` adds the tether's report. The streams can be the training data, more
 data from the same experiment, or other states. Merging the training data
 reproduces the merge written by `torchsx.train`.
@@ -170,8 +171,8 @@ torchsx.merge joint/best.pt combined.stream --split-file by_delay.split -o by_de
 ```
 
 This merges the training data into the states of `by_delay.split` without
-preparing it again. A state the network was not trained with takes the Wilson
-surface of the first trained state. Because the store holds all crystals,
+preparing it again. Every state has the Wilson surface of its own
+observations, whether or not the network was trained with it. Because the store holds all crystals,
 dropped patterns still count in what is formed from the whole store before
 training: the reflection list, the gain calibration and the start values.
 
@@ -241,9 +242,14 @@ refinements of different merges, give them the same free set with
 
 Each state has a Wilson prior whose mean intensity is a
 smooth surface over reciprocal space: Chebyshev polynomials in resolution plus
-the anisotropy terms of the space group. Its coefficients start from a Wilson
-fit to the data and are trained with the network on the same marginal
-likelihood.
+the anisotropy terms of the space group. Its coefficients are the ones under
+which the observations at hand are most probable, by the same marginal
+likelihood the network is trained on. Every training batch solves them on its
+own observations, and a merge on all observations of the state: a few Newton
+steps on the reflections' likelihood curves, starting from a Wilson fit to the
+data. The surface is not a trained quantity, so a merge of other data, or of
+other states, has the prior of those data. With fewer than 50 observed
+reflections per coefficient the surface stays at the Wilson fit.
 
 `--prior wilson` is the only choice; the flag stays so existing scripts run.
 The flat prior, `--prior none`, was removed in 0.2.4: its posterior has no

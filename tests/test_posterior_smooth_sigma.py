@@ -98,9 +98,8 @@ def test_trainer_installs_basis_on_targets_and_replaces_the_default():
     t = tr.targets[0]
     assert t.has_basis and t.wilson_coef.shape == (3,)
     assert not torch.allclose(t.wilson_sigma, before)
-    # the trainable coefficients follow the new basis, in one optimiser group
-    groups = [g for g in tr.opt.param_groups if g.get("name") == "wilson_surface"]
-    assert len(groups) == 1 and groups[0]["params"][0] is t.wilson_coef_param
-    assert t.wilson_coef_param.shape == (3,)
+    # the surface is solved, not trained: nothing of it is in the optimiser
+    assert not list(t.parameters())
+    assert all(g.get("name") != "wilson_surface" for g in tr.opt.param_groups)
     info = tr.wilson_fit_info()
     assert "wilson_B" in info and math.isfinite(info["wilson_B"]) and info["wilson_fit_iters"] >= 1

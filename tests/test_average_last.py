@@ -56,8 +56,6 @@ def test_step_reversal_tells_back_and_forth_from_steady_progress():
 def test_averaged_holds_the_mean_of_the_last_updates_when_they_oscillate(tmp_path):
     tr = _trainer(tmp_path, average_last=3)
     try:
-        t = tr.targets[0]
-        assert t.wilson_coef_param is not None             # the surface is trained, so averaged
         after = []
         for i in range(5):
             rec = tr.step(tr.index.rows(tr.train_crystals[3 * i:3 * i + 6]))
@@ -68,11 +66,6 @@ def test_averaged_holds_the_mean_of_the_last_updates_when_they_oscillate(tmp_pat
         with tr.averaged():
             for p, m in zip(_params(tr), _mean(after[-3:])):
                 torch.testing.assert_close(p, m)
-            # the Wilson prior the merge reads follows the averaged coefficients
-            torch.testing.assert_close(t.wilson_coef, t.wilson_coef_param.detach())
-            torch.testing.assert_close(
-                t.wilson_sigma,
-                (t.wilson_phi.double() @ t.wilson_coef.double()).exp().float().clamp(min=t.floor))
         for p, latest in zip(_params(tr), after[-1]):
             assert torch.equal(p, latest)
         tr._oscillating = lambda: False
