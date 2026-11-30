@@ -859,8 +859,9 @@ def add_model_args(p: argparse.ArgumentParser) -> None:
     """Flags shared by every command that builds the merge stack."""
     p.add_argument("--device", default=None, help="cuda | cpu")
     p.add_argument("--prior", choices=("wilson",), default=None,
-                   help="intensity prior: wilson, one surface per state, trained by the "
-                        "evidence (the only prior; the flag is kept for existing scripts)")
+                   help="intensity prior: wilson, one surface per state, the one that maximises "
+                        "the evidence of the observations at hand (the only prior; the flag is "
+                        "kept for existing scripts)")
     p.add_argument("--tether-report", action="store_true",
                    help="report the sum-of-spots tether's terms over each state's merged observations "
                         "in merged.metrics.json; the fit holds all of a state's observations on the "

@@ -100,8 +100,9 @@ class PosteriorMergeTarget(nn.Module):
 
     Carries no per-reflection state from one batch to the next: every batch
     places its own integration grid (:meth:`batch_centre`, :meth:`locate`), and
-    the Wilson surface is a function of hkl with a handful of coefficients
-    trained by the same evidence (:meth:`enable_evidence_prior`).
+    the Wilson surface is a function of hkl with a handful of coefficients,
+    solved on each batch's own likelihood curves as the maximiser of the same
+    evidence (:meth:`solve_wilson_surface`).
 
     Parameters
     ----------
@@ -168,6 +169,11 @@ class PosteriorMergeTarget(nn.Module):
         self.checkpoint_nodes = False
         #: Lower bound of a grid centre, in nats below the Wilson surface.
         self.centre_floor_nats = 4.0
+        #: Reflections with observations that :meth:`solve_wilson_surface` needs
+        #: per coefficient.  Close to one per coefficient the evidence no longer
+        #: determines the surface: it follows the few reflections there are and
+        #: runs off everywhere else.
+        self.surface_min_reflections = 50
 
         self.register_buffer("I_start", I_start.detach().clone().float().clamp(min=floor),
                              persistent=False)
@@ -194,14 +200,9 @@ class PosteriorMergeTarget(nn.Module):
         # symmetry factor and the pseudo-translation modulation (set_modulation,
         # :mod:`torchsx.merging.priors.modulation`).  Zero leaves the surface alone.
         self.register_buffer("wilson_log_mod", torch.zeros_like(self.wilson_sigma), persistent=False)
+        #: Iterations of the last fit of the surface (:meth:`fit_wilson_surface`,
+        #: :meth:`solve_wilson_surface`).
         self.wilson_fit_iters = 0
-        #: Empirical Bayes: with :meth:`enable_evidence_prior` the smooth
-        #: surface's coefficients are a parameter of the evidence itself
-        #: (type-II maximum likelihood, trained with the network).
-        #: ``wilson_coef`` / ``wilson_sigma`` mirror it
-        #: (:meth:`sync_evidence_prior`) for every no-grad consumer and for the
-        #: checkpoint.
-        self.register_parameter("wilson_coef_param", None)
 
         self.set_grid(k_coarse, m_fine, n_sigma)
 
@@ -374,22 +375,6 @@ class PosteriorMergeTarget(nn.Module):
         self.wilson_coef = torch.zeros(phi.shape[1], device=self.I_start.device)
         self.wilson_fit_iters = 0
 
-    def enable_evidence_prior(self) -> nn.Parameter:
-        """Make ``log Sigma = phi @ coef`` a trainable parameter, started at the
-        current fit.  Needs the smooth basis (a shells prior has no surface)."""
-        if not self.has_basis:
-            raise ValueError("an evidence-fitted Wilson prior needs the smooth reciprocal basis")
-        if self.prior != "wilson":
-            raise ValueError("an evidence-fitted Wilson prior needs prior='wilson'")
-        self.wilson_coef_param = nn.Parameter(self.wilson_coef.detach().clone())
-        return self.wilson_coef_param
-
-    @torch.no_grad()
-    def sync_evidence_prior(self) -> None:
-        """Mirror the trained coefficients into ``wilson_coef`` and ``wilson_sigma``."""
-        if self.wilson_coef_param is not None:
-            self.set_wilson_coef(self.wilson_coef_param)
-
     @torch.no_grad()
     def set_modulation(self, log_mod: Tensor) -> None:
         """Install the fixed offset ``log Sigma = phi @ coef + log_mod`` and
@@ -413,8 +398,9 @@ class PosteriorMergeTarget(nn.Module):
     @torch.no_grad()
     def fit_wilson_surface(self, reference: Tensor | None = None) -> None:
         """Fit ``log Sigma = phi @ coef`` to ``reference`` (default the unity
-        merge) by Wilson maximum likelihood: the start of the evidence fit.  The
-        installed modulation is divided out first, so ``coef`` is the smooth part."""
+        merge) by Wilson maximum likelihood: where :meth:`solve_wilson_surface`
+        starts.  The installed modulation is divided out first, so ``coef`` is
+        the smooth part."""
         if not self.has_basis:
             raise ValueError("the Wilson surface needs the smooth reciprocal basis (set_basis)")
         from torchsx.merging.priors.reciprocal_basis import fit_wilson_log_sigma
@@ -428,6 +414,110 @@ class PosteriorMergeTarget(nn.Module):
     def set_is_centric(self, is_centric: Tensor) -> None:
         """Mark which reflections take the centric Wilson prior."""
         self.is_centric.copy_(is_centric.to(self.is_centric.device).bool())
+
+    @torch.no_grad()
+    def solve_wilson_surface(
+        self, S: Tensor, loc: tuple[Tensor, Tensor] | None = None,
+        *, max_steps: int = 30, tol: float = 1e-4,
+    ) -> int:
+        """Install the surface coefficients that maximise the evidence of ``S``.
+
+        Empirical Bayes on the observations at hand (type-II maximum
+        likelihood): ``S`` is a coarse curve on the grid ``loc``, as
+        :meth:`integrate` takes it, and the surface is the one under which the
+        summed ``log Z`` of its reflections is largest.  A batch solves it on
+        its own curves and a merge on its accumulated ones, so no coefficient
+        is learned across batches: the installed ones are only where the next
+        solve starts, and where a grid centre is floored.
+
+        At the maximum the evidence does not change with the coefficients, so
+        the gradient of the loss with respect to the network is the one
+        through ``S`` alone; the solve itself is not differentiated.
+
+        Newton steps in the coefficients.  With ``t = k I / Sigma`` (``k`` = 1
+        acentric, 1/2 centric), ``d log Z / d log Sigma = E[t] - k`` and the
+        curvature is ``-(E[t] - Var[t])`` under the reflection's posterior.
+        The evidence is bounded above in ``log Sigma`` and falls without limit
+        as the surface rises, but it is not concave: where the surface lies
+        far below a reflection the curvature changes sign, and a positive
+        share of ``E[t]`` stands in for it.  A step moves the surface by at
+        most two nats anywhere and is taken only if the evidence does not
+        fall, so the surface cannot leave the region where the evidence is at
+        least what it started with.
+
+        Returns the number of steps.  The surface is left as it is (0) without
+        a smooth basis, and with fewer reflections with observations than
+        ``surface_min_reflections`` per coefficient.
+        """
+        if self.prior != "wilson" or not self.has_basis:
+            return 0
+        centre, sig_h = self._loc if loc is None else loc
+        # a row without observations is all zeros; a non-finite one says nothing
+        seen = (S.abs().sum(1) > 0) & torch.isfinite(S).all(1)
+        p = self.wilson_phi.shape[1]
+        if int(seen.sum()) < self.surface_min_reflections * p:
+            return 0
+        phi = self.wilson_phi[seen].double()
+        mod = self.wilson_log_mod[seen].double()
+        k = torch.where(self.is_centric[seen], 0.5, 1.0).double()
+        v = (centre[seen, None] + sig_h[seen, None] * self.u_fine[None, :]).double()
+        # everything of a node's weight the surface does not move: the curve,
+        # the measure and the trapezoid ends (as in integrate)
+        a = self._interp(S[seen]).double() + k[:, None] * v
+        a[:, 0] -= math.log(2.0)
+        a[:, -1] -= math.log(2.0)
+        kI = k[:, None] * v.clamp(max=300.0).exp()
+        del v
+        floor = math.log(self.floor)
+        rows = max(1, (1 << 24) // self.m_fine)      # reflections per block of the sums below
+
+        def evidence(c: Tensor) -> tuple[float, Tensor, Tensor]:
+            """``sum log Z`` at the coefficients ``c``, its gradient and the
+            curvature matrix of the step."""
+            f, g, H = 0.0, phi.new_zeros(p), phi.new_zeros(p, p)
+            for i in range(0, phi.shape[0], rows):
+                ph, kk = phi[i:i + rows], k[i:i + rows]
+                ls = (ph @ c + mod[i:i + rows]).clamp(min=floor)
+                t = kI[i:i + rows] * (-ls).exp()[:, None]
+                logits = a[i:i + rows] - t - (kk * ls)[:, None]
+                f += float(torch.logsumexp(logits, 1).sum())
+                w = torch.softmax(logits, 1)
+                m1 = (w * t).sum(1)
+                var = ((w * t * t).sum(1) - m1 * m1).clamp(min=0.0)
+                g += ph.T @ (m1 - kk)
+                H += ph.T @ (ph * torch.maximum(m1 - var, 0.05 * m1)[:, None])
+            return f, g, H
+
+        c = self.wilson_coef.double().clone()
+        if not bool(torch.isfinite(c).all()):
+            # nothing to start from: the surface through the grid centres
+            c = torch.linalg.lstsq(phi, (centre[seen].double() - mod)[:, None]).solution[:, 0]
+        f, g, H = evidence(c)
+        eye = torch.eye(p, dtype=phi.dtype, device=phi.device)
+        steps = 0
+        for steps in range(1, max_steps + 1):
+            try:
+                step = torch.linalg.solve(H + 1e-9 * H.diagonal().mean() * eye, g)
+            except RuntimeError:                     # no curvature left to solve with
+                break
+            size = float((phi @ step).abs().max())
+            if not math.isfinite(size):
+                break
+            s = min(1.0, 2.0 / max(size, 1e-30))
+            while True:
+                trial = evidence(c + s * step)
+                if trial[0] >= f - 1e-9 * abs(f) or s < 1e-3:
+                    break
+                s *= 0.5
+            if not trial[0] >= f - 1e-9 * abs(f):    # no step along it raises the evidence
+                break
+            c, (f, g, H) = c + s * step, trial
+            if s * size < tol:
+                break
+        if bool(torch.isfinite(c).all()):
+            self.set_wilson_coef(c.to(self.wilson_coef.dtype))
+        self.wilson_fit_iters = steps
+        return steps
 
     def _prior_rate(self) -> Tensor:
         """``1/Sigma`` acentric, ``1/(2 Sigma)`` centric."""
@@ -503,7 +593,8 @@ class PosteriorMergeTarget(nn.Module):
         ``loc = (centre, width)`` is the grid ``S`` was accumulated on (default
         the last one placed, ``_loc``).  Shared by the loss and by the merge, so
         the quantity being scored is by construction the quantity being
-        minimised.
+        minimised.  The Wilson prior is the installed surface; both callers
+        solve it on ``S`` first (:meth:`solve_wilson_surface`).
         """
         centre, sig_h = self._loc if loc is None else loc
         S_fine = self._interp(S)
@@ -511,16 +602,8 @@ class PosteriorMergeTarget(nn.Module):
         du = float(2 * self.n_sigma / (self.m_fine - 1))
         log_w = (sig_h * du).log()[:, None].expand_as(v).clone()
         if self.prior == "wilson":
-            # the trained parameter while training; every no-grad pass
-            # (evaluation, merge, readout) reads the mirrored buffers
-            if self.wilson_coef_param is not None and torch.is_grad_enabled():
-                log_sig = (self.wilson_phi @ self.wilson_coef_param + self.wilson_log_mod).clamp(
-                    min=math.log(self.floor))[:, None]
-                inv = (-log_sig).exp()
-                rate = torch.where(self.is_centric[:, None], 0.5 * inv, inv)
-            else:
-                rate = self._prior_rate()[:, None]
-                log_sig = self.wilson_sigma.clamp(min=self.floor).log()[:, None]
+            rate = self._prior_rate()[:, None]
+            log_sig = self.wilson_sigma.clamp(min=self.floor).log()[:, None]
             # v carries the dI = I dv Jacobian; the centric I^(-1/2) eats
             # half of it, leaving 0.5 * v.
             log_w = torch.where(
@@ -582,6 +665,7 @@ class PosteriorMergeTarget(nn.Module):
             objective, scatter, params, pred, n_ph, bg, hkl_id, meta, v_nodes
         )
 
+        self.solve_wilson_surface(S.detach())
         log_Z, I0_mean, I0_sd, w_post, v, edge_mass = self.integrate(S)
         seen = torch.zeros(self.n_hkl, dtype=torch.bool, device=n_ph.device)
         seen[hkl_id] = True

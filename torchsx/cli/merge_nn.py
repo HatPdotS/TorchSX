@@ -87,15 +87,16 @@ def main(argv: list[str] | None = None) -> None:
 
 
 def restore_wilson_surface(tr, prep, ckpt, names=None) -> None:
-    """Install the checkpoint's trained Wilson surfaces on these reflections.
+    """Install the checkpoint's Wilson surfaces on these reflections.
 
     A surface belongs to the network's scale convention, so a merge evaluates
     the stored basis definition on the supplied reflections and applies the
-    trained coefficients, whatever reflection set they were trained on.  Each
-    input state takes the surface of the trained state of the same name
-    (``names`` against the checkpoint's ``splits``), or of the same position
-    when the checkpoint and the inputs carry the same unnamed states; any other
-    state takes the first trained state's surface.
+    stored coefficients, whatever reflection set they were solved on.  They are
+    where each state's merge starts: it solves its own surface on all of its
+    observations.  Each input state starts from the surface of the trained
+    state of the same name (``names`` against the checkpoint's ``splits``), or
+    of the same position when the checkpoint and the inputs carry the same
+    unnamed states; any other state from the first trained state's surface.
     """
     if tr.cfg.posterior_prior != "wilson":
         return
@@ -119,8 +120,6 @@ def restore_wilson_surface(tr, prep, ckpt, names=None) -> None:
         c = c.to(t.wilson_coef.device)
         t.set_basis(phi.to(t.wilson_coef.device))
         t.set_wilson_coef(c)
-        if t.wilson_coef_param is not None:
-            t.wilson_coef_param.data.copy_(c)
 
 
 def restore_intensity_modulation(tr, prep, ckpt) -> None:

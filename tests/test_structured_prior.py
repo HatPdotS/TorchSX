@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import torch
 
-from tests.test_wilson_surface import _target, _trainer
+from tests.test_wilson_surface import _trainer
 from torchsx.merging.priors.modulation import PhaseModulation
 from torchsx.merging.scale.pseudo_translation import phase_cos, point_group_rotations
 from torchsx.nn.posterior_target import PosteriorMergeTarget
@@ -68,17 +68,6 @@ def test_target_reads_the_offset_and_fits_the_smooth_part_under_it():
         t.set_modulation(torch.zeros(n + 1))
 
 
-def test_training_pass_and_no_grad_pass_read_the_same_prior():
-    I_true = torch.linspace(1.0, 100.0, 50)
-    t, S = _target(I_true)
-    t.set_modulation(torch.linspace(-1.0, 1.0, 50))
-    t.enable_evidence_prior()
-    t.sync_evidence_prior()
-    with torch.no_grad():
-        ref = t.integrate(S)[0].clone()
-    torch.testing.assert_close(t.integrate(S)[0].detach(), ref)
-
-
 def test_trainer_installs_it_and_the_merge_restores_it(tmp_path):
     from torchsx.cli.merge_nn import restore_intensity_modulation
     tr = _trainer(tmp_path)
@@ -92,7 +81,6 @@ def test_trainer_installs_it_and_the_merge_restores_it(tmp_path):
         tr.set_intensity_modulation(mod)
         for tg in tr.targets:
             torch.testing.assert_close(tg.wilson_log_mod, log_mod)
-            torch.testing.assert_close(tg.wilson_coef_param.detach(), tg.wilson_coef)
             torch.testing.assert_close(tg.wilson_sigma, (tg.wilson_phi @ tg.wilson_coef + log_mod).exp()
                                        .clamp(min=tg.floor))
         ck = torch.load(tr.save_best(tmp_path / "best.pt"), weights_only=False)

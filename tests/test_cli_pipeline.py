@@ -666,7 +666,7 @@ def test_checkpoint_round_trip_rebuilds_the_same_model(tmp_path, flags, anchor):
     assert S["basis"] is not None and scale.anchor_stat == anchor and S["basis"].degree == 4
     tr = _trainer_from_stack(prep_, params_, scale, obj, S)
     t = tr.targets[0]
-    assert t.has_basis and t.wilson_coef.abs().sum() > 0 and t.wilson_coef_param is not None
+    assert t.has_basis and t.wilson_coef.abs().sum() > 0
     tr.data_recipe = dict(recipe)
     ck = torch.load(tr.save_best(tmp_path / "smooth.pt"), weights_only=False)
     assert ck["posterior_grid"]["wilson_degree"] == 4

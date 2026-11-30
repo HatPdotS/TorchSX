@@ -248,8 +248,8 @@ class TrainConfig:
     min_lr_frac: float = 0.0
     #: When the last ``average_last`` updates oscillate (:func:`step_reversal`
     #: < 0), evaluate and checkpoint the mean of the parameters after each of
-    #: them (everything the optimizer updates: the network, the objective's
-    #: scalars, the Wilson surfaces) instead of the latest update alone
+    #: them (everything the optimizer updates: the network and the objective's
+    #: scalars) instead of the latest update alone
     #: (:meth:`AmortizedTrainer.averaged`); training continues from the latest
     #: update.  At a constant learning rate the late updates scatter around the
     #: optimum from batch to batch, and a single update hands that scatter to
@@ -281,13 +281,13 @@ class TrainConfig:
     posterior_m_fine: int = 257
     posterior_n_sigma: float = 8.0
     #: ``"wilson"``: the Wilson intensity prior on the smooth surface
-    #: ``log Sigma(h) = phi(h) @ c``, whose coefficients are trained with the
-    #: network by the same evidence (type-II maximum likelihood) at
-    #: ``wilson_lr_mult`` times the base rate, started at the Wilson fit to the
-    #: unity merge.  The only prior: the flat ``"none"`` was removed in 0.2.4
-    #: (its posterior runs off the top of the integration grid, #24).
+    #: ``log Sigma(h) = phi(h) @ c``, whose coefficients maximise the evidence
+    #: of the observations at hand (type-II maximum likelihood): every batch
+    #: solves them on its own likelihood curves and a merge on all of its
+    #: observations, starting at the Wilson fit to the unity merge.  The only
+    #: prior: the flat ``"none"`` was removed in 0.2.4 (its posterior runs off
+    #: the top of the integration grid, #24).
     posterior_prior: str = "wilson"
-    wilson_lr_mult: float = 10.0
     wilson_degree: int = 4
     #: Outer grid half-width cap in nats (see PosteriorMergeTarget.max_halfwidth).
     posterior_max_halfwidth: float = 12.0
@@ -760,9 +760,9 @@ class AmortizedTrainer:
             loss = loss + self.cfg.lam_tether * pen.to(loss.dtype)
             pen = None
         self.opt.zero_grad(set_to_none=True)
-        if self.cfg.posterior_prior == "wilson" and self.targets[0].wilson_coef_param is None:
-            raise RuntimeError("the Wilson surface is trained with the network and needs a "
-                               "reciprocal basis: prep.median_cell or set_reciprocal_basis()")
+        if self.cfg.posterior_prior == "wilson" and not self.targets[0].has_basis:
+            raise RuntimeError("the Wilson surface needs a reciprocal basis: "
+                               "prep.median_cell or set_reciprocal_basis()")
         loss.backward()
         # everything the record needs from the batch's forward tensors, then the
         # tensors themselves are released before the encoder's backward pass
@@ -774,10 +774,6 @@ class AmortizedTrainer:
         if hasattr(self.scale, "encoder_backward"):
             self.scale.encoder_backward()
         gn = grad_norms(self.scale)
-        for t in self.targets:
-            p = getattr(t, "wilson_coef_param", None)
-            if p is not None and p.grad is not None and not bool(torch.isfinite(p.grad).all()):
-                gn["n_nonfinite_grads"] = gn.get("n_nonfinite_grads", 0) + 1
         # A single non-finite batch must not end the run.  Applying an update
         # from NaN gradients makes every later batch NaN -- the whole model is
         # poisoned, n_used goes to 0 and the remaining epochs compute nothing.
@@ -796,8 +792,6 @@ class AmortizedTrainer:
             dn = getattr(self.objective, "detector_noise", None)
             if dn is not None:
                 dn.project()          # the noise terms stay inside their bounds
-            for t in self.targets:
-                t.sync_evidence_prior()
         gn["gradnorm_total"] = float(total_norm)          # pre-clip global norm
         gn["grad_was_clipped"] = bool(float(total_norm) > self.cfg.grad_clip)
         gn["step_skipped"] = skipped
@@ -1112,8 +1106,8 @@ class AmortizedTrainer:
                 "n_hkl": self.prep.n_valid,
                 "n_conditions": self.n_conditions,
                 # the Wilson surface as a function of hkl: the basis definition
-                # and each state's trained coefficients, so a merge of any
-                # reflection set evaluates the same surface
+                # and each state's coefficients as last solved, where a merge
+                # of any reflection set starts its own solve
                 "wilson_surface": (None if getattr(self, "reciprocal_basis", None) is None else {
                     "basis": self.reciprocal_basis.definition(),
                     "coef": [c.cpu() for c in wilson],
@@ -1149,8 +1143,6 @@ class AmortizedTrainer:
         if self._best_wilson is not None:
             for t, c in zip(self.targets, self._best_wilson):
                 t.set_wilson_coef(c)
-                if t.wilson_coef_param is not None:
-                    t.wilson_coef_param.data.copy_(c)
         return True
 
     def _trained_parameters(self) -> list[Tensor]:
@@ -1160,8 +1152,6 @@ class AmortizedTrainer:
     def _install(self, values: list[Tensor]) -> None:
         for p, v in zip(self._trained_parameters(), values, strict=True):
             p.copy_(v)
-        for t in self.targets:
-            t.sync_evidence_prior()
 
     def _mean_of_recent(self) -> list[Tensor]:
         return [torch.stack(vs).mean(0) for vs in zip(*(s for s, _ in self._recent))]
@@ -1461,6 +1451,9 @@ class AmortizedTrainer:
                 TetherBatch(lk, h, cid, self.index.n_crystals, self._tether_phi, phase=self._tether_phase),
                 d_spacing=self.prep.d_spacing)
             del lk, h, cid
+        # the prior of this merge: the surface under which all of its
+        # observations are most probable
+        tgt.solve_wilson_surface(acc)
         _, I0, I0_sd, w_post, v, edge = tgt.integrate(acc)
 
         # F as a posterior moment of sqrt(I0) on the same weights, not the
@@ -1514,19 +1507,14 @@ class AmortizedTrainer:
         over ``prep.hkl_valid``.  The scale model (when in ``basis`` anchor mode)
         projects the ensemble-mean component of ``log K`` in its span out.  With
         the Wilson prior, each target's surface ``log Sigma = phi @ c`` starts
-        at the Wilson fit to the unity merge and ``c`` joins the optimiser, to
-        be trained by the evidence with the network.  Replaces the basis and
-        surface installed before, optimiser group included.
+        at the Wilson fit to the unity merge; every batch and every merge then
+        solves ``c`` on its own observations
+        (:meth:`~torchsx.nn.posterior_target.PosteriorMergeTarget.solve_wilson_surface`).
+        Replaces the basis and surface installed before.
         """
         phi = basis.phi.to(self.device)
         if phi.shape[0] != self.prep.n_valid:
             raise ValueError(f"basis rows {phi.shape[0]} != n_valid {self.prep.n_valid}")
-        old = {id(t.wilson_coef_param) for t in self.targets if t.wilson_coef_param is not None}
-        if old:
-            self.opt.param_groups = [g for g in self.opt.param_groups
-                                     if not any(id(q) in old for q in g["params"])]
-            for q in [q for q in self.opt.state if id(q) in old]:
-                del self.opt.state[q]
         self.reciprocal_basis = basis
         for t in self.targets:
             t.set_basis(phi)
@@ -1538,11 +1526,6 @@ class AmortizedTrainer:
         if self.cfg.posterior_prior == "wilson":
             for t in self.targets:
                 t.fit_wilson_surface()
-            mult = float(self.cfg.wilson_lr_mult)
-            self.opt.add_param_group({"params": [t.enable_evidence_prior() for t in self.targets],
-                                      "lr": self.cfg.lr * mult, "lr_mult": mult,
-                                      "weight_decay": 0.0, "name": "wilson_surface"})
-        self._recent.clear()          # the trained parameters are different ones now
 
     @torch.no_grad()
     def set_phase_classes(self, classes) -> None:
@@ -1561,8 +1544,8 @@ class AmortizedTrainer:
         ``modulation`` (:class:`~torchsx.merging.priors.modulation.PhaseModulation`)
         is evaluated on ``prep.hkl_valid`` with the symmetry factor and installed
         as each target's fixed offset of ``log Sigma``; the smooth surface is
-        refitted under it (and the evidence parameter restarted there), after
-        :meth:`set_reciprocal_basis`.  The checkpoint records its definition.
+        refitted under it, after :meth:`set_reciprocal_basis`.  The checkpoint
+        records its definition.
         """
         hkl = self.prep.hkl_valid.long().cpu().numpy()
         s2 = (1.0 / self.prep.d_spacing.double() ** 2).cpu().numpy()
@@ -1571,8 +1554,6 @@ class AmortizedTrainer:
             t.set_modulation(log_mod.to(t.wilson_log_mod.device))
             if self.cfg.posterior_prior == "wilson" and t.has_basis:
                 t.fit_wilson_surface()
-                if t.wilson_coef_param is not None:
-                    t.wilson_coef_param.data.copy_(t.wilson_coef)
         self.intensity_modulation = modulation.definition()
 
     def wilson_fit_info(self) -> dict:
