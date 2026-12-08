@@ -615,8 +615,10 @@ def write_mtz(path: Path, hkl: np.ndarray, F, F_sd, *, cell, spacegroup: str,
 
     With ``merge_friedel=False`` the indices are signed, and ``ReflectionData``
     pivots the mates onto one ASU row carrying ``F-obs(+)``/``F-obs(-)``.
-    ``n_meas`` (observations per row of ``hkl``) is written as ``MULTIPLICITY``;
-    a row holding both mates carries their sum.
+    ``n_meas`` (observations per row of ``hkl``) is written as ``MULTIPLICITY``,
+    or as ``MULTIPLICITY(+)``/``MULTIPLICITY(-)`` on rows that hold both mates.
+    A centric reflection has one mate: its count is in that column and the
+    other is 0, although its amplitude is written to both.
     """
     import gemmi
     import torch
@@ -641,9 +643,13 @@ def write_mtz(path: Path, hkl: np.ndarray, F, F_sd, *, cell, spacegroup: str,
         # ReflectionData sorted its rows onto the CCP4 ASU; the same call gives the order.
         order = data.spacegroup.canonicalize_hkl(torch.from_numpy(hkl[keep]).int(), include_friedel=True)[3]
         n = torch.from_numpy(n_meas[keep]).long()[order.cpu()]
-        if not data.friedel_merged:
-            n = torch.zeros(len(table), dtype=torch.long).index_add(0, data.asu_group_indices()[0].cpu(), n)
-        table["MULTIPLICITY"] = n.int().numpy()
+        if data.friedel_merged:
+            table["MULTIPLICITY"] = n.int().numpy()
+        else:
+            row, minus = data.asu_group_indices()[0].cpu(), data.friedel_flags.cpu()
+            for sign, mate in (("+", ~minus), ("-", minus)):
+                table[f"MULTIPLICITY({sign})"] = torch.zeros(len(table), dtype=torch.int32).index_add(
+                    0, row[mate], n[mate].int()).numpy()
     mtz_io.write(table, data.cell.data, data.spacegroup, str(path))
 
     mtz = gemmi.read_mtz_file(str(path))
