@@ -94,11 +94,11 @@ def add_data_args(p: argparse.ArgumentParser) -> None:
                    help="prepared-data directory, written on first use and read in "
                         "batches; default RUN/prepared. Input content and "
                         "preparation settings are validated.")
-    p.add_argument("--merge-friedel", action=argparse.BooleanOptionalAction,
-                   default=None,
-                   help="merge Friedel mates into a single reflection. "
-                        "--no-merge-friedel keeps mates apart and writes (+)/(-) "
-                        "columns. Default: the checkpoint recipe, then merge.")
+    p.add_argument("--no-merge-friedel", dest="merge_friedel", action="store_const",
+                   const=False, default=None,
+                   help="keep Friedel mates apart and write (+)/(-) columns. "
+                        "Default: the checkpoint recipe, then mates merged "
+                        "into a single reflection.")
 
 
 from torchsx.measurement import (parse_gain, parse_radii, GAIN_POLICY_VERSION,

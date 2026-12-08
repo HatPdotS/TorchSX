@@ -187,7 +187,7 @@ def test_default_sample_and_determinism(sample_core, tmp_path):
         np.testing.assert_array_equal(a['data'][key], b['data'][key])
 
 
-@pytest.mark.parametrize('options', [['--sample-crystals', '50000'], ['--seed', '42'], ['--merge-friedel']])
+@pytest.mark.parametrize('options', [['--sample-crystals', '50000'], ['--seed', '42'], ['--no-merge-friedel']])
 def test_cache_rejects_input_overrides(tmp_path, options):
     with pytest.raises(SystemExit):
         main(['--from-cache', str(tmp_path / 'cache'), '-o', str(tmp_path / 'out'), *options])
