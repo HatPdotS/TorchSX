@@ -110,6 +110,7 @@ def test_merge_estimators(tmp_path):
     assert not torch.allclose(flat["F"], ml["F"])
     for r in (post, flat, ml):
         assert torch.isfinite(r["F"]).all() and (r["F"] >= 0).all()
+        assert int(r["n_meas"].sum()) == prep.n_obs_total
 
     pooled = tr.merge(estimator="pooled")
     mean = tr.merge(estimator="mean")
@@ -286,16 +287,35 @@ def test_anomalous_products_unstack_onto_asu_rows(tmp_path):
     keep = np.ones(n, dtype=bool)
     n_asu = len(np.unique(np.abs(signed), axis=0))
 
+    n_meas = np.arange(1, n + 1)
     out = tmp_path / "anom.mtz"
     P.write_mtz(out, signed, val, val * 0.1, cell=cell, spacegroup=sg,
                 work=P.work_mask(signed, _FreeArgs(), verbose=False), keep=keep,
-                merge_friedel=False, verbose=False)
+                merge_friedel=False, n_meas=n_meas, verbose=False)
     mtz = gemmi.read_mtz_file(str(out))
     labels = [c.label for c in mtz.columns]
     assert "F-obs(+)" in labels and "F-obs(-)" in labels
     assert mtz.nreflections == n_asu
     flag = np.array(mtz.column_with_label("R-free-flags"), dtype=int)
     assert set(np.unique(flag)) <= {0, 1}          # one flag per ASU row, not per mate
+    # F is the 1-based input row, so each mate's count is its own F; a row carries the sum.
+    Fp, Fm = (np.nan_to_num(np.array(mtz.column_with_label(f"F-obs({s})"))) for s in "+-")
+    centric = Fp == Fm                             # a centric row mirrors its one mate
+    mult = np.array(mtz.column_with_label("MULTIPLICITY"))
+    np.testing.assert_array_equal(mult, np.where(centric, Fp, Fp + Fm))
+
+    # Merged layout, rows shuffled and some dropped: the count follows its reflection.
+    asu = np.unique(np.abs(signed), axis=0)[::-1].copy()
+    keep = np.arange(len(asu)) % 3 > 0
+    val = torch.arange(1.0, len(asu) + 1)
+    P.write_mtz(out, asu, val, val * 0.1, cell=cell, spacegroup=sg,
+                work=P.work_mask(asu, _FreeArgs(), verbose=False), keep=keep,
+                n_meas=np.arange(1, len(asu) + 1), verbose=False)
+    mtz = gemmi.read_mtz_file(str(out))
+    assert mtz.nreflections == int(keep.sum())
+    np.testing.assert_array_equal(np.array(mtz.column_with_label("MULTIPLICITY")),
+                                  np.array(mtz.column_with_label("F-obs")))
+    assert mtz.column_with_label("MULTIPLICITY").type == "I"
 
 
 def test_radii_and_gain_parsing():
