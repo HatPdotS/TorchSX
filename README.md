@@ -125,7 +125,7 @@ Each MTZ holds:
 | `F-obs` | F | posterior mean of the amplitude \|F\| |
 | `SIGF-obs` | Q | posterior standard deviation of the amplitude |
 | `R-free-flags` | I | refinement free set: 0 = free (5 %), 1 = work |
-| `MULTIPLICITY` | I | observations merged into the reflection |
+| `MULTIPLICITY` | I | observations merged into the reflection; `MULTIPLICITY(+)` and `MULTIPLICITY(-)` with `--no-merge-friedel` |
 
 There are no intensity columns. `F-obs` is already the posterior estimate of
 the amplitude, so it must not go through French–Wilson again; refinement

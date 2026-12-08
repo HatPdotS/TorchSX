@@ -298,11 +298,20 @@ def test_anomalous_products_unstack_onto_asu_rows(tmp_path):
     assert mtz.nreflections == n_asu
     flag = np.array(mtz.column_with_label("R-free-flags"), dtype=int)
     assert set(np.unique(flag)) <= {0, 1}          # one flag per ASU row, not per mate
-    # F is the 1-based input row, so each mate's count is its own F; a row carries the sum.
+    # F is the 1-based input row, so each mate's count is its own F.  A centric
+    # row mirrors the amplitude of its one mate, not the count.
     Fp, Fm = (np.nan_to_num(np.array(mtz.column_with_label(f"F-obs({s})"))) for s in "+-")
-    centric = Fp == Fm                             # a centric row mirrors its one mate
-    mult = np.array(mtz.column_with_label("MULTIPLICITY"))
-    np.testing.assert_array_equal(mult, np.where(centric, Fp, Fp + Fm))
+    Np, Nm = (np.array(mtz.column_with_label(f"MULTIPLICITY({s})")) for s in "+-")
+    assert "MULTIPLICITY" not in labels
+    centric = Fp == Fm
+    assert centric.any() and (~centric).any()
+    np.testing.assert_array_equal(Np[~centric], Fp[~centric])
+    np.testing.assert_array_equal(Nm[~centric], Fm[~centric])
+    np.testing.assert_array_equal((Np + Nm)[centric], Fp[centric])
+    from torchsx.merge_stats import load_merge
+    merged = load_merge(out)                       # merge-stats: the sum over mates, not their mean
+    key = {tuple(h): c for h, c in zip(np.array(mtz.make_miller_array()).tolist(), Np + Nm)}
+    np.testing.assert_array_equal(merged.counts, [key[tuple(h)] for h in merged.hkl.tolist()])
 
     # Merged layout, rows shuffled and some dropped: the count follows its reflection.
     asu = np.unique(np.abs(signed), axis=0)[::-1].copy()
