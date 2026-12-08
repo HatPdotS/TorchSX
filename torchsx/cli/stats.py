@@ -36,8 +36,8 @@ def _build_parser():
                    help='random complete images until the crystal-count target per input '
                         '(default 50000); all reads the full input. The last image may exceed N.')
     p.add_argument('--seed', type=int, default=None, help='sampling seed (default 42)')
-    p.add_argument('--merge-friedel', action=argparse.BooleanOptionalAction, default=None,
-                   help='group Friedel mates (default); --no-merge-friedel keeps acentric mates apart')
+    p.add_argument('--no-merge-friedel', dest='merge_friedel', action='store_const', const=False, default=None,
+                   help='keep acentric Friedel mates apart (default: mates grouped)')
     p.add_argument('-o', '--out', type=Path, required=True, help='new figure directory; cache saved beside it as OUT-cache')
     p.add_argument('--from-cache', type=Path, help='replot a stats cache without original inputs')
     p.add_argument('--plots', nargs='+', choices=PLOTS, default=list(PLOTS), help='plot families; default all four')

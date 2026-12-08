@@ -51,7 +51,7 @@ finite observation.
 | `--cell A B C ALPHA BETA GAMMA` | median cell of the input | Cell used for resolution. |
 | `--sample-crystals N\|all` | 50000 | Whole images are drawn at random until N crystals are reached; `all` uses every crystal. |
 | `--seed N` | 42 | Sampling seed. |
-| `--merge-friedel` / `--no-merge-friedel` | merge | Keep acentric Friedel mates apart with `--no-merge-friedel`. |
+| `--no-merge-friedel` | merge | Keep acentric Friedel mates apart. |
 | `--from-cache DIR` | | Replot from a cache; input options are not accepted with it. |
 | `--plots` | all four | Which plots to draw. |
 | `--target-skew` | `-1 0 1 2 4 6` | Skewness targets for the examples. |

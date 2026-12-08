@@ -241,7 +241,7 @@ def test_free_flags_never_split_a_bijvoet_pair():
 
 
 def test_merge_friedel_flag_and_recipe_resolution():
-    """The flag overrides the checkpoint recipe; absent, the recipe decides."""
+    """--no-merge-friedel overrides the checkpoint recipe; absent, the recipe decides."""
     import argparse
 
     from torchsx.cli import _pipeline as P
@@ -249,14 +249,14 @@ def test_merge_friedel_flag_and_recipe_resolution():
     p = argparse.ArgumentParser()
     P.add_data_args(p)
     assert p.parse_args(["x.sfx"]).merge_friedel is None
-    assert p.parse_args(["x.sfx", "--merge-friedel"]).merge_friedel is True
+    with pytest.raises(SystemExit):                # merging is the default, not an option
+        p.parse_args(["x.sfx", "--merge-friedel"])
     assert p.parse_args(["x.sfx", "--no-merge-friedel"]).merge_friedel is False
 
     resolve = lambda flag, recipe: (bool(flag) if flag is not None
                                     else bool(recipe.get("merge_friedel", True)))
     assert resolve(None, {}) is True
     assert resolve(None, {"merge_friedel": False}) is False
-    assert resolve(True, {"merge_friedel": False}) is True
 
 
 def test_anomalous_products_unstack_onto_asu_rows(tmp_path):
