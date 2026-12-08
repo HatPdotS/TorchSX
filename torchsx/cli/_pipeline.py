@@ -610,15 +610,18 @@ def work_mask(hkl: np.ndarray, args, *, verbose: bool = True) -> np.ndarray:
 
 def write_mtz(path: Path, hkl: np.ndarray, F, F_sd, *, cell, spacegroup: str,
               work: np.ndarray, keep: np.ndarray, merge_friedel: bool = True,
-              verbose: bool = True) -> None:
+              n_meas: np.ndarray | None = None, verbose: bool = True) -> None:
     """Write F/SIGF (+ free flags) and prove no intensity column landed.
 
     With ``merge_friedel=False`` the indices are signed, and ``ReflectionData``
     pivots the mates onto one ASU row carrying ``F-obs(+)``/``F-obs(-)``.
+    ``n_meas`` (observations per row of ``hkl``) is written as ``MULTIPLICITY``;
+    a row holding both mates carries their sum.
     """
     import gemmi
     import torch
     from torchref import ReflectionData
+    from torchref.io import mtz as mtz_io
     from torchref.symmetry import Cell, SpaceGroup
 
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -633,7 +636,15 @@ def write_mtz(path: Path, hkl: np.ndarray, F, F_sd, *, cell, spacegroup: str,
         friedel_merged=merge_friedel,
     )
     # Deliberately NOT setting data.I / data.I_sigma -- see the module docstring.
-    data.write_mtz(str(path))
+    table = mtz_io.reflection_table(data, anomalous=not data.friedel_merged)
+    if n_meas is not None:
+        # ReflectionData sorted its rows onto the CCP4 ASU; the same call gives the order.
+        order = data.spacegroup.canonicalize_hkl(torch.from_numpy(hkl[keep]).int(), include_friedel=True)[3]
+        n = torch.from_numpy(n_meas[keep]).long()[order.cpu()]
+        if not data.friedel_merged:
+            n = torch.zeros(len(table), dtype=torch.long).index_add(0, data.asu_group_indices()[0].cpu(), n)
+        table["MULTIPLICITY"] = n.int().numpy()
+    mtz_io.write(table, data.cell.data, data.spacegroup, str(path))
 
     mtz = gemmi.read_mtz_file(str(path))
     labels = [c.label for c in mtz.columns]

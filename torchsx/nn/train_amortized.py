@@ -1248,7 +1248,7 @@ class AmortizedTrainer:
                        moment estimators and belong on the same French-Wilson
                        path partialator's own output takes.
 
-        Returns a dict with ``F``/``F_sd`` (or ``I``/``I_sd``/``n_meas``),
+        Returns a dict with ``F``/``F_sd``/``n_meas`` (or ``I``/``I_sd``/``n_meas``),
         ``I0``, ``seen`` and the grid diagnostics ``edge_mass``, ``loc_sd``.
         With ``tether_readout`` (posterior estimators, a reciprocal basis) it
         also carries ``tether``: every term of the sum-of-spots tether over all
@@ -1425,6 +1425,7 @@ class AmortizedTrainer:
         # those reflections' share of one batch is worth far less than the
         # split.
         acc = torch.zeros(n_hkl, v_nodes.shape[1], device=dev)
+        n_meas = torch.zeros(n_hkl, dtype=torch.long, device=dev)
         n_bad_acc = 0
         readout = tether_readout and self._tether_phi is not None
         seen_obs = []                     # (log K, reflection, crystal) of every observation
@@ -1440,6 +1441,7 @@ class AmortizedTrainer:
                 n_bad_acc += int(bad.any(1).sum())
                 c = c.masked_fill(bad, 0.0)
             acc = acc + c
+            n_meas += torch.bincount(meta.hkl_idx.long(), minlength=n_hkl)
             if readout:
                 seen_obs.append((pred.log_K.detach().float(), meta.hkl_idx.int(), meta.crystal_id.int()))
             self.scale.clear()
@@ -1486,6 +1488,7 @@ class AmortizedTrainer:
         result = {
             "estimator": estimator, "prior": self.cfg.posterior_prior,
             "F": F, "F_sd": F_sd, "I0": I0, "I0_sd": I0_sd,
+            "n_meas": n_meas,
             "seen": acc.abs().sum(1) > 0,
             "edge_mass": edge,
             "edge_low": w_post[:, 0], "edge_high": w_post[:, -1],
