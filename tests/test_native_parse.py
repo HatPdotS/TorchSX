@@ -332,10 +332,23 @@ def test_writer_formatting_sweep(native, sample_geometry, tmp_path):
             pytest.fail(f"line {bad}: python {la[bad]!r} != native {lb[bad]!r}")
 
 
-def test_writer_rejects_inconsistent_layout(native, sample_core, tmp_path):
-    bad = sample_core.replace(n_refl=torch.tensor([3, 5], dtype=torch.int32))
-    with pytest.raises(ValueError, match="n_refl"):
-        _write_stream_reconstruct_native(bad, tmp_path / "x.stream", None, native)
+def test_writers_lay_out_the_rows_a_crystal_holds(native, sample_core, tmp_path):
+    """A filter that removes observations leaves ``n_refl`` as the stream had it;
+    both writers go by the rows that are left and report those."""
+    from torchsx.merging.hkl import filter_resolution
+
+    cut = filter_resolution(sample_core, 8.0)
+    kept = torch.bincount(cut.crystal_id.long(), minlength=cut.n_crystals).tolist()
+    assert 0 < sum(kept) < sample_core.hkl.shape[0]
+    assert cut.n_refl.tolist() != kept
+    py, nat = tmp_path / "py.stream", tmp_path / "nat.stream"
+    _write_stream_reconstruct_python(cut, py)
+    _write_stream_reconstruct_native(cut, nat, None, native)
+    assert py.read_bytes() == nat.read_bytes()
+    assert [int(line.split("=")[1]) for line in py.read_text().splitlines()
+            if line.startswith("num_reflections")] == kept
+    cols = _parse_all(native, nat, n_threads=(1,))[0]
+    assert np.asarray(cols["n_refl"]).tolist() == kept
 
 
 # ---------------------------------------------------------------------------

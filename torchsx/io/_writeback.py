@@ -87,6 +87,16 @@ def _np(t: torch.Tensor, dtype) -> np.ndarray:
     return np.ascontiguousarray(t.detach().cpu().numpy(), dtype=dtype)
 
 
+def _rows_per_crystal(core: SFXStreamCore) -> np.ndarray:
+    """The reflections each crystal holds now, which is what a writer lays out
+    and reports as ``num_reflections``.  ``core.n_refl`` is the count the
+    stream was read with: a filter that removes observations leaves it as it
+    was (the scale model reads it as a crystal feature).
+    """
+    return np.bincount(core.crystal_id.detach().cpu().numpy().astype(np.int64),
+                       minlength=core.n_crystals).astype(np.int32)
+
+
 def _write_stream_reconstruct_native(
     core: SFXStreamCore,
     path: str | Path,
@@ -138,11 +148,12 @@ def _write_stream_reconstruct_native(
     arrays = {k: _np(getattr(core, k).index_select(0, sort_idx), dt) for k, dt in obs.items()}
     for k, dt in (
         ("cell", np.float32), ("astar", np.float32), ("bstar", np.float32), ("cstar", np.float32),
-        ("profile_rad", np.float32), ("resolution", np.float32), ("n_refl", np.int32),
+        ("profile_rad", np.float32), ("resolution", np.float32),
         ("image_id", np.int32), ("beam_energy", np.float32), ("n_peaks", np.int32),
         ("det_shift_x", np.float32), ("det_shift_y", np.float32),
     ):
         arrays[k] = _np(getattr(core, k), dt)
+    arrays["n_refl"] = _rows_per_crystal(core)
     clen = core.camera_length
     arrays["camera_length"] = (
         _np(clen, np.float32) if clen is not None else np.empty(0, dtype=np.float32)
@@ -202,7 +213,7 @@ def _write_stream_reconstruct_python(
     cstar_np = core.cstar.cpu().numpy() * 10.0
     profile_rad_np = core.profile_rad.cpu().numpy() * 10.0  # Å^-1 → nm^-1
     resolution_np = core.resolution.cpu().numpy()
-    n_refl_np = core.n_refl.cpu().numpy()
+    n_refl_np = _rows_per_crystal(core)
     image_id_np = core.image_id.cpu().numpy()
 
     # Images
