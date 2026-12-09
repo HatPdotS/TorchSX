@@ -235,10 +235,10 @@ def test_per_condition_targets_keep_the_difference(tmp_path):
     rec = tr.step(tr.index.rows(tr.train_crystals[:10]))
     assert "condition_auc" in rec
     assert 0.3 < rec["condition_auc"] < 0.7, rec["condition_auc"]
-    # checkpoint carries one Wilson surface per condition
+    # the checkpoint names the conditions; their Wilson surfaces are solved, not stored
     tr.evaluate(tr.heldout_crystals)
     ck = torch.load(tr.save_best(), weights_only=False)
-    assert len(ck["wilson_surface"]["coef"]) == 2
+    assert "wilson_surface" not in ck
     assert ck["n_conditions"] == 2 and ck["timepoints"] == [-1.0, 0.0]
     tr.close()
 

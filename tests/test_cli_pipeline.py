@@ -650,12 +650,12 @@ def _trainer_from_stack(prep, params, scale, obj, S):
 
 @pytest.mark.parametrize("flags,anchor", [([], "median"), (["--tether", "none"], "basis")])
 def test_checkpoint_round_trip_rebuilds_the_same_model(tmp_path, flags, anchor):
-    """best.pt records the Wilson surface and the anchor (the scalar gauge with the
-    tether's gauge term, the basis projection without it); merge_nn rebuilds the stack
-    without flags, evaluates the same surface and reproduces the predictions."""
+    """best.pt records the anchor (the scalar gauge with the tether's gauge term, the
+    basis projection without it) and no Wilson surface; merge_nn rebuilds the stack
+    without flags, starts from the same Wilson fit to the data and reproduces the
+    predictions."""
     from torchsx.cli import _pipeline as P
     from torchsx.cli.merge_nn import _build_parser as merge_parser
-    from torchsx.cli._pipeline import restore_wilson_surface
     from torchsx.cli.train import _build_parser as train_parser
 
     prep, params, *_ = _synthetic(n_hkl=20, n_xtal=12, per=10)
@@ -672,7 +672,7 @@ def test_checkpoint_round_trip_rebuilds_the_same_model(tmp_path, flags, anchor):
     ck = torch.load(tr.save_best(tmp_path / "smooth.pt"), weights_only=False)
     assert ck["posterior_grid"]["wilson_degree"] == 4
     assert ck["scale"]["anchor_stat"] == anchor
-    assert set(ck["wilson_surface"]) == {"basis", "coef"}
+    assert "wilson_surface" not in ck, "the surface is solved on the data at hand, not stored"
     assert "gauge_phi" not in ck["state_dict"], "the basis rows are rebuilt, not stored"
 
     # Merge side: no flags at all, everything comes from the checkpoint.
@@ -682,7 +682,7 @@ def test_checkpoint_round_trip_rebuilds_the_same_model(tmp_path, flags, anchor):
     assert S2["wilson_degree"] == 4 and rebuilt.anchor_stat == anchor
     rebuilt.load_state_dict(ck["state_dict"])
     tr2 = _trainer_from_stack(p2, q2, rebuilt, o2, S2)
-    restore_wilson_surface(tr2, p2, ck)
+    P.restore_checkpoint(tr2, ck)
     torch.testing.assert_close(tr2.targets[0].wilson_coef, t.wilson_coef)
     torch.testing.assert_close(tr2.targets[0].wilson_sigma, t.wilson_sigma)
     torch.testing.assert_close(rebuilt.gauge_phi, scale.gauge_phi)

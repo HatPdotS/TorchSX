@@ -90,7 +90,7 @@ def test_patterns_of_no_dataset_train_and_are_not_merged(tmp_path, monkeypatch, 
     updates=json.loads((run/'training_summary.json').read_text())['updates_per_state']
     assert sum(updates)==8 and updates[2]==2 and updates[0]==updates[1]==3
     ck=torch.load(run/'best.pt',weights_only=False)
-    assert ck['splits']==names and len(ck['wilson_surface']['coef'])==3
+    assert ck['splits']==names and 'wilson_surface' not in ck
     wanted={f'merged_{n}{half}.mtz' for n in ('dark','light') for half in ('','_half1','_half2')}
     assert {p.name for p in run.glob('*.mtz')}==wanted
     assert set(json.loads((run/'merged.metrics.json').read_text()))=={'dark','light'}
@@ -284,7 +284,7 @@ def test_joint_train_and_checkpoint_readout(tmp_path,monkeypatch,merge_friedel):
     assert ck['likelihood']['bg_mean_offset']==0.1
     assert ck['data']['training']['config']['seed']==17
     assert ck['average_last']==5  # updates of the run, not five per state
-    assert (ck['wilson_surface'] is not None and len(ck['wilson_surface']['coef'])==2)
+    assert 'wilson_surface' not in ck  # solved on the observations at hand, never stored
     assert ck['posterior_grid']['prior']==prior
     assert ck['data']['training']['config']['posterior_prior']==prior
     assert ck['data']['training']['readout']['prior']==prior
@@ -311,7 +311,7 @@ def test_joint_train_and_checkpoint_readout(tmp_path,monkeypatch,merge_friedel):
         b=np.concatenate([np.asarray(mtz.column_with_label(label)) for label in labels])
         np.testing.assert_array_equal(np.isfinite(a), np.isfinite(b))
         # Separate readout forms every per-reflection input from the same data
-        # and takes the trained Wilson surface: it reproduces training's merge.
+        # and solves the Wilson surface from the same start: it reproduces training's merge.
         np.testing.assert_allclose(a[np.isfinite(a)], b[np.isfinite(b)], rtol=1e-4, atol=1e-6)
         np.testing.assert_array_equal(np.sort(b[np.isfinite(b)]), np.sort(F[keep]))
         # Sorting survives ASU reordering and checks the actual per-merge sigma values.

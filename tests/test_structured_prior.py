@@ -87,10 +87,13 @@ def test_trainer_installs_it_and_the_merge_restores_it(tmp_path):
         assert ck["intensity_modulation"] == mod.definition()
         other = _trainer(tmp_path / "other")
         try:
-            restore_intensity_modulation(other, other.prep, ck)
-            for tg in other.targets:
+            restore_intensity_modulation(other, ck)
+            for tg, mine in zip(other.targets, tr.targets):
                 torch.testing.assert_close(tg.wilson_log_mod, log_mod)
-            restore_intensity_modulation(other, other.prep, {"intensity_modulation": None})
+                # with the Wilson fit to the data under it, as the trainer that fitted it
+                torch.testing.assert_close(tg.wilson_coef, mine.wilson_coef)
+            assert other.intensity_modulation == mod.definition()
+            restore_intensity_modulation(other, {"intensity_modulation": None})
         finally:
             other.close()
     finally:
