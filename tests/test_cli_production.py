@@ -420,8 +420,6 @@ def test_resume_continues_from_a_checkpoint(tmp_path,monkeypatch):
     assert torch.equal(same['heldout_crystals'],start['heldout_crystals'])
     resumed=same['data']['training']['resumed_from']
     assert resumed=={'checkpoint':str((first/'last.pt').resolve()),'updates':4}
-    for a,b in zip(same['wilson_surface']['coef'],start['wilson_surface']['coef']):
-        torch.testing.assert_close(a,b)
 
     # four more updates: counted on, and the starting network is the first candidate for best.pt
     train.main(['x.stream','-o',str(more),'--device','cpu','--resume',str(first/'last.pt'),'--steps','4',

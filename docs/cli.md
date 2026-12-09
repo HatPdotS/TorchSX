@@ -102,7 +102,10 @@ validation loss.
 
 The checkpoint supplies what it supplies to `torchsx.merge`: the model, the
 miss component, the detector noise, the tether, the pseudo-translation classes
-and the measurement settings. The options that define a new model
+and the measurement settings. The Wilson surface is not among them: every
+batch solves it on its own observations (see [Intensity prior](#intensity-prior)),
+so the run starts from the Wilson fit to its data like any other. The options
+that define a new model
 (`--miss-frac`, `--detector-noise`, `--noise-terms`, `--tether`,
 `--pseudo-translation`) are therefore refused with `--resume`; the input,
 measurement and training options work as in any run. The streams are given
