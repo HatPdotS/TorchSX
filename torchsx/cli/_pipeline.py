@@ -486,7 +486,7 @@ def _memberships(args, splits, prep, *, unassigned: str = "train", verbose: bool
         # CrystFEL custom-split file: "filename event dataset", the unit
         # being a frame, not a crystal. All crystals of a frame belong
         # to each of its named states.
-        from torchsx.io.times import ANY_EVENT, event_key, load_split_labels
+        from torchsx.io.times import frame_labels, load_split_labels
 
         lookup = load_split_labels(args.split_file)
         names = sorted({name for bins in lookup.values() for name in bins})
@@ -500,9 +500,8 @@ def _memberships(args, splits, prep, *, unassigned: str = "train", verbose: bool
                 "the stream carries no image filename/event metadata, so a "
                 "custom-split file cannot be matched to it; re-parse from "
                 "the .stream, or pass a .pt label tensor")
-        nothing = frozenset()
         hits = [(i, index[name]) for i, (f, e) in enumerate(zip(*frames))
-                for name in lookup.get((f, event_key(e)), nothing) | lookup.get((f, ANY_EVENT), nothing)]
+                for name in frame_labels(lookup, f, e)]
         per_image = torch.zeros(len(frames[0]), len(names), dtype=torch.bool)
         if hits:
             at = torch.tensor(hits)

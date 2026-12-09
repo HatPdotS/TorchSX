@@ -76,7 +76,7 @@ def calculate(hkl, intensity, frames, cell, spacegroup, *, friedel=True, sigma=N
 def read_inputs(args):
     """Reuse production I/O, with explicit sampling and strict split assignment."""
     from torchsx.stream import SFXStream
-    from torchsx.io.times import event_key, load_split_labels
+    from torchsx.io.times import frame_labels, load_split_labels
     from torchsx.cli._pipeline import _workers
     inputs = []
     for entry in args.split:
@@ -128,7 +128,7 @@ def read_inputs(args):
         if lookup is not None:
             if len(stream.filenames) != stream.n_images or len(stream.events) != stream.n_images:
                 raise ValueError('Custom splits require filename/event metadata')
-            members = [lookup.get((f, event_key(e)), set()) for f, e in zip(stream.filenames, stream.events)]
+            members = [frame_labels(lookup, f, e) for f, e in zip(stream.filenames, stream.events)]
             if not all(members):
                 raise ValueError('Custom split file leaves sampled images unlabelled')
         selected = args.select or sorted(set().union(*members))

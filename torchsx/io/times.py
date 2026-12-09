@@ -22,7 +22,8 @@ Public entry points
 ``load_times_file(path)`` → ``dict[(filename, event), float]``
 ``assign_timepoints_to_images(filenames, events, lookup)`` →
     ``(timepoints, report)``.
-``load_split_labels(path)`` → ``dict[(filename, event), set of labels]``.
+``load_split_labels(path)`` → ``dict[(filename, event), set of labels]``;
+``frame_labels(lookup, filename, event)`` → the labels of one frame.
 """
 
 from __future__ import annotations
@@ -178,8 +179,8 @@ def load_split_labels(
     them; a repeated identical row counts once. An event of ``*``
     (:data:`ANY_EVENT`) names every frame of the file.
 
-    Returns ``(filename, event) → {dataset, ...}``. Match a stream's frames
-    with ``(filename, event_key(event))`` and ``(filename, ANY_EVENT)``.
+    Returns ``(filename, event) → {dataset, ...}``; :func:`frame_labels`
+    reads a stream's frame off it.
     """
     lookup: dict[tuple[str, str], set[str]] = {}
     with open(path) as f:
@@ -199,6 +200,14 @@ def event_key(event) -> str:
     """A frame's event as a split file writes it: a database records the
     integer ``N``, a split file names it ``//N``."""
     return event if isinstance(event, str) else f"//{int(event)}"
+
+
+def frame_labels(lookup: dict[tuple[str, str], set[str]], filename: str, event) -> set[str]:
+    """The datasets a split file (:func:`load_split_labels`) names for one
+    frame: those of its own row and those of a row with the event ``*``."""
+    nothing: frozenset[str] = frozenset()
+    return set(lookup.get((filename, event_key(event)), nothing)
+               | lookup.get((filename, ANY_EVENT), nothing))
 
 
 def unique_finite_timepoints(timepoints: Iterable[float]) -> list[float]:

@@ -87,8 +87,14 @@ def test_custom_splits_strict_and_selection(sample_core, tmp_path):
     both = load_cache(tmp_path / 'both-cache')
     assert int(both['dark']['n_input']) == 3 and int(both['light']['n_input']) == 5
     assert int(both['dark']['n_images']) == 1 and int(both['light']['n_images']) == 2
+    # An event of * names every frame of the file, as in torchsx.train.
+    split.write_text('/a.h5 * dark\n/b.h5 * light\n/b.h5 //1 dark\n')
+    argv[argv.index(str(tmp_path / 'both'))] = str(tmp_path / 'any')
+    main(argv)
+    every = load_cache(tmp_path / 'any-cache')
+    assert int(every['dark']['n_images']) == 2 and int(every['light']['n_images']) == 1
     split.write_text('/a.h5 //0 dark\n')
-    argv[argv.index(str(tmp_path / 'both'))] = str(tmp_path / 'bad')
+    argv[argv.index(str(tmp_path / 'any'))] = str(tmp_path / 'bad')
     with pytest.raises(ValueError, match='unlabelled'):
         main(argv)
 
