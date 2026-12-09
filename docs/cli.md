@@ -102,10 +102,7 @@ validation loss.
 
 The checkpoint supplies what it supplies to `torchsx.merge`: the model, the
 miss component, the detector noise, the tether, the pseudo-translation classes
-and the measurement settings. The Wilson surface is not among them: every
-batch solves it on its own observations (see [Intensity prior](#intensity-prior)),
-so the run starts from the Wilson fit to its data like any other. The options
-that define a new model
+and the measurement settings. The options that define a new model
 (`--miss-frac`, `--detector-noise`, `--noise-terms`, `--tether`,
 `--pseudo-translation`) are therefore refused with `--resume`; the input,
 measurement and training options work as in any run. The streams are given
@@ -286,8 +283,9 @@ which the observations at hand are most probable, by the same marginal
 likelihood the network is trained on. Every training batch solves them on its
 own observations, and a merge on all observations of the state: a few Newton
 steps on the reflections' likelihood curves, starting from a Wilson fit to the
-data. The surface is not a trained quantity, so a merge of other data, or of
-other states, has the prior of those data. With fewer than 50 observed
+data. The surface is not a trained quantity and no checkpoint stores it, so a
+merge of other data, or of other states, has the prior of those data, and a
+[continued run](#continuing-a-run) starts from the Wilson fit like any other. With fewer than 50 observed
 reflections per coefficient the surface stays at the Wilson fit.
 
 `--prior wilson` is the only choice; the flag stays so existing scripts run.

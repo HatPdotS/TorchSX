@@ -895,7 +895,8 @@ def add_shared_args(p: argparse.ArgumentParser, *, out: str) -> None:
 #
 # A merge and a resumed training set up from a checkpoint the same way:
 # load_checkpoint, load_prep(recipe_defaults=ckpt["data"]), build_stack(ckpt=ckpt),
-# a trainer from trainer_config, then restore_checkpoint.
+# a trainer from trainer_config, then restore_checkpoint.  The Wilson surface is
+# no part of it: it is solved on the observations at hand.
 
 
 def load_checkpoint(path) -> dict:
@@ -950,27 +951,17 @@ def trainer_config(settings: dict, **fields):
     ), **fields})
 
 
-def restore_checkpoint(tr, prep, ckpt: dict, names=None, *, surface: bool = True) -> None:
+def restore_checkpoint(tr, ckpt: dict) -> None:
     """Put a checkpoint's fitted state on a trainer whose stack came from
     ``build_stack(ckpt=ckpt)`` (which restores the objective's scalars and the
     detector noise): the prior's modulation, the pseudo-translation classes and
     the network's weights.  Everything per reflection is formed from the
     supplied data, as in training.
 
-    The Wilson surface is not fitted state: every batch and every merge solves
-    it on its own observations, from wherever the last solve left it.  A merge
-    starts its solve at the checkpoint's surface (``surface``, see
-    :func:`restore_wilson_surface`).  A training that goes on passes
-    ``surface=False`` and starts as every training does, at the Wilson fit to
-    its data in its own basis, the one its checkpoints record."""
-    if surface:
-        restore_wilson_surface(tr, prep, ckpt, names=names)
-    restore_intensity_modulation(tr, prep, ckpt)
-    if not surface and ckpt.get("intensity_modulation") is not None:
-        # the fit of a new run under its modulation (AmortizedTrainer.set_intensity_modulation)
-        for t in tr.targets:
-            if tr.cfg.posterior_prior == "wilson" and t.has_basis:
-                t.fit_wilson_surface()
+    The Wilson surface is not among them.  Every batch and every merge solves
+    it on its own observations, starting at the Wilson fit to the data, so a
+    checkpoint holds none; one that an earlier version stored is not read."""
+    restore_intensity_modulation(tr, ckpt)
     if (ckpt.get("scale") or {}).get("phase_classes"):
         from torchsx.merging.scale.pseudo_translation import PhaseClasses
         tr.set_phase_classes(PhaseClasses.from_definition(ckpt["scale"]["phase_classes"]))
@@ -982,59 +973,15 @@ def restore_checkpoint(tr, prep, ckpt: dict, names=None, *, surface: bool = True
         raise SystemExit(f"checkpoint does not match this version's model; retrain it.\n{exc}")
 
 
-def restore_wilson_surface(tr, prep, ckpt, names=None) -> None:
-    """Install the checkpoint's Wilson surfaces on these reflections.
-
-    A surface belongs to the network's scale convention, so a merge evaluates
-    the stored basis definition on the supplied reflections and applies the
-    stored coefficients, whatever reflection set they were solved on.  They are
-    where each state's merge starts: it solves its own surface on all of its
-    observations.  Each input state starts from the surface of the trained
-    state of the same name (``names`` against the checkpoint's ``splits``), or
-    of the same position when the checkpoint and the inputs carry the same
-    unnamed states; any other state from the first trained state's surface.
-    """
-    if tr.cfg.posterior_prior != "wilson":
-        return
-    surface = ckpt.get("wilson_surface")
-    if surface is None:
-        raise SystemExit("the checkpoint carries no Wilson surface")
-    coefs, trained = list(surface["coef"]), list(ckpt.get("splits") or [])
-    names = list(names or [])
-    chosen = []
-    for k in range(len(tr.targets)):
-        name = names[k] if k < len(names) else None
-        if name is not None and name in trained:
-            chosen.append(coefs[trained.index(name)])
-        elif not names and not trained and len(coefs) == len(tr.targets):
-            chosen.append(coefs[k])
-        else:
-            chosen.append(coefs[0])
-    from torchsx.merging.priors.reciprocal_basis import ReciprocalBasis
-    phi = ReciprocalBasis.from_definition(surface["basis"]).evaluate(prep.hkl_valid)
-    for t, c in zip(tr.targets, chosen):
-        c = c.to(t.wilson_coef.device)
-        t.set_basis(phi.to(t.wilson_coef.device))
-        t.set_wilson_coef(c)
-
-
-def restore_intensity_modulation(tr, prep, ckpt) -> None:
+def restore_intensity_modulation(tr, ckpt) -> None:
     """Install the checkpoint's prior modulation (:mod:`torchsx.merging.priors.modulation`),
-    evaluated on these reflections, on the trained surfaces; nothing when it has none.
-    The trainer keeps its definition, so a checkpoint it writes records it again."""
+    evaluated on the trainer's reflections, with the Wilson fit to the data under it; nothing
+    when it has none.  The trainer keeps its definition, so a checkpoint it writes records it."""
     d = ckpt.get("intensity_modulation")
     if d is None:
         return
-    import torch
-
     from torchsx.merging.priors.modulation import PhaseModulation
-    mod = PhaseModulation.from_definition(d)
-    log_mod = torch.as_tensor(mod.log_prior_offset(
-        prep.hkl_valid.long().cpu().numpy(), (1.0 / prep.d_spacing.double() ** 2).cpu().numpy()),
-        dtype=torch.float32)
-    for t in tr.targets:
-        t.set_modulation(log_mod.to(t.wilson_log_mod.device))
-    tr.intensity_modulation = d
+    tr.set_intensity_modulation(PhaseModulation.from_definition(d))
 
 
 # Checkpoint ``kind`` markers for the corrected detection stack.
@@ -1224,7 +1171,7 @@ def build_stack(bundle: PrepBundle, args, *, ckpt: dict | None = None,
     grid = dict(ck.get("posterior_grid") or {})
     # The flat prior (``--prior none``) was removed in 0.2.4: its posterior has
     # no upper bound and runs off the top of the finite integration grid (#24).
-    # A network trained under it carries no Wilson surface, so it cannot be
+    # A network trained under it was fitted to another posterior, so it is not
     # merged under the Wilson prior either.
     ck_prior = str(grid.get("prior", "wilson"))
     if ck_prior == "none":

@@ -459,7 +459,6 @@ class AmortizedTrainer:
             t.checkpoint_nodes = bool(self.cfg.posterior_checkpoint_nodes)
             t.set_is_centric(prep.is_centric.to(self.device))
             self.targets.append(t)
-        self._best_wilson: list | None = None
 
         self.gen = torch.Generator().manual_seed(self.cfg.seed)
         # a crystal of no state is neither trained on nor scored
@@ -1014,7 +1013,6 @@ class AmortizedTrainer:
             self._best_obj_state = {
                 k: v.detach().clone() for k, v in self.objective.state_dict().items()
             }
-            self._best_wilson = [t.wilson_coef.detach().clone() for t in self.targets]
             self._best_averaging = self.averaging
         rec["best_heldout"] = self.best_heldout
         rec.update(self.wilson_fit_info())
@@ -1043,7 +1041,6 @@ class AmortizedTrainer:
             k: v.detach().cpu().clone() for k, v in self.scale.state_dict().items()
         }
         path = Path(path) if path is not None else Path(self.cfg.outdir) / "best.pt"
-        wilson = self._best_wilson or [t.wilson_coef.detach().clone() for t in self.targets]
         torch.save(
             {
                 "state_dict": state,
@@ -1111,13 +1108,8 @@ class AmortizedTrainer:
                 "n_crystals": self.index.n_crystals,
                 "n_hkl": self.prep.n_valid,
                 "n_conditions": self.n_conditions,
-                # the Wilson surface as a function of hkl: the basis definition
-                # and each state's coefficients as last solved, where a merge
-                # of any reflection set starts its own solve
-                "wilson_surface": (None if getattr(self, "reciprocal_basis", None) is None else {
-                    "basis": self.reciprocal_basis.definition(),
-                    "coef": [c.cpu() for c in wilson],
-                }),
+                # No Wilson surface: it is solved on the observations at hand, by
+                # every batch and every merge, and is no part of the fitted model.
                 # the prior's pseudo-translation modulation as a function of hkl
                 "intensity_modulation": getattr(self, "intensity_modulation", None),
                 # outer-grid geometry, so a later merge integrates on the SAME grid
@@ -1146,9 +1138,6 @@ class AmortizedTrainer:
         self.scale.load_state_dict(self._best_state)
         if getattr(self, "_best_obj_state", None):
             self.objective.load_state_dict(self._best_obj_state)
-        if self._best_wilson is not None:
-            for t, c in zip(self.targets, self._best_wilson):
-                t.set_wilson_coef(c)
         return True
 
     def _trained_parameters(self) -> list[Tensor]:
@@ -1359,6 +1348,13 @@ class AmortizedTrainer:
                 "condition": self._cond,
             }
 
+        # The surface of this merge is solved on its own observations below.
+        # Until then it only floors the grid centres and starts the solve, and
+        # it does that from the Wilson fit to the data, not from whatever the
+        # last batch or merge left installed: a merge depends on the network
+        # and its observations alone.
+        if tgt.prior == "wilson" and tgt.has_basis:
+            tgt.fit_wilson_surface()
         # Locate the peak on THIS crystal set, then accumulate the same coarse
         # curve the loss uses -- additive over observations, hence over batches.
         n_bad_loc = 0
