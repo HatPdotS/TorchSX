@@ -101,7 +101,7 @@ def _build_parser():
     p.add_argument("--no-merge", action="store_true", help="save checkpoints; merge separately")
     # Encoder width (default 128).
     p.add_argument("--d-model", type=int, default=None, help=argparse.SUPPRESS)
-    # Held-out evaluation and checkpoint every this many updates per state.
+    # Held-out evaluation and checkpoint every this many updates, whatever the number of states.
     p.add_argument("--eval-every", type=int, default=100, help=argparse.SUPPRESS)
     # Patterns of the first split scored as the held-out set: never trained on, never
     # merged into the outputs; one file across runs puts their held-out NLL on the
@@ -289,12 +289,13 @@ def install_structured_prior(tr, prep, spacegroup, used) -> None:
 
 
 def run_updates(tr, steps, *, eval_every: int = 100, probe=None):
-    """Run a fixed update budget, with the evaluation cadence per state.
+    """Run a fixed update budget, evaluating and checkpointing every
+    ``eval_every`` updates, whatever the number of states.
     ``probe`` (:class:`~torchsx.cli._pipeline.ResourceProbe`) records every
     update's time.  When the last ``average_last`` updates oscillate, each
     evaluation and checkpoint holds their mean (``tr.averaged()``), and so
     does the trainer when the budget ends."""
-    evaluate_every = max(1, int(eval_every)) * tr.n_conditions
+    evaluate_every = max(1, int(eval_every))
     updates = [0] * tr.n_conditions
     has_validation = bool(tr.heldout_crystals.numel())
     # the validation crystals are scored as crystals of the state they were drawn from
@@ -414,7 +415,7 @@ def main(argv=None):
                       + (f"; each the mean of the last {cfg.average_last} updates when they oscillate"
                          if cfg.average_last > 1 else ""),
                       validation="5% of condition-zero crystals; all observations retained for export",
-                      evaluate_every=args.eval_every * n_states,
+                      evaluate_every=args.eval_every,
                       readout={k: v for k, v in settings.items() if k != "basis"})
         tr.data_recipe = dict(bundle.recipe, training=recipe)
         (args.out / "run.json").write_text(json.dumps(tr.data_recipe, indent=2) + "\n")

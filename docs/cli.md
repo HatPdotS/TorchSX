@@ -69,8 +69,9 @@ torchsx.train --split NAME=PATH --split NAME=PATH --spacegroup SG -o RUN [option
 3. The network is trained for `--steps` updates. Each batch holds crystals of
    one state, and the states take turns: 400 updates over two states give 200
    per state.
-4. `best.pt` keeps the network at the lowest validation loss, `last.pt` the
-   network at the end of training. At a constant learning rate, consecutive
+4. Every 100 updates and at the end, the validation crystals are scored and
+   the checkpoints written: `best.pt` keeps the network at the lowest
+   validation loss, `last.pt` the network at the latest of these points. At a constant learning rate, consecutive
    updates scatter around the optimum. When the last `--average-last` updates
    per state do (each gradient points back against the step before it), both
    checkpoints hold the mean of the network after each of them, so the merge

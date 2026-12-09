@@ -370,3 +370,25 @@ def test_split_half_stats_report_shells_and_quintiles():
     # the weakest quintile has the largest relative disagreement
     assert stats["by_quintile"][0]["r_split"] > stats["by_quintile"][-1]["r_split"]
     assert stats["cc_half"] > 0.99
+
+
+def _two_state_bundle(monkeypatch):
+    prep,_,*_=_synthetic(n_hkl=20,n_xtal=40,per=10,n_cond=2)
+    bundle=P.PrepBundle(prep,{'spacegroup':'P 1','d_min':0.9,'gain':1.0,'radii':[7,9,11]},['dark','light'],0.1)
+    monkeypatch.setattr(P,'load_prep',lambda *a,**k: bundle)
+    for key,value in dict(d_model=16,inner_points=32,k_coarse=15,m_fine=65).items():
+        monkeypatch.setitem(P.DEFAULTS,key,value)
+
+
+def _validations(run):
+    """Updates at which a run scored its validation crystals for best.pt, from its metrics."""
+    records=[json.loads(line) for line in (run/'metrics.jsonl').read_text().splitlines()]
+    return [r['step'] for r in records if r.get('phase')=='heldout']
+
+
+def test_validation_interval_does_not_grow_with_the_states(tmp_path,monkeypatch):
+    _two_state_bundle(monkeypatch)
+    run=tmp_path/'run'
+    train.main(['x.stream','-o',str(run),'--device','cpu','--steps','6','--eval-every','2','--no-merge'])
+    assert _validations(run)==[2,4,6]
+    assert json.loads((run/'run.json').read_text())['training']['evaluate_every']==2
