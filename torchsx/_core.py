@@ -21,34 +21,17 @@ import torch
 def abspath_str(p: str) -> str:
     """Resolve a path string to an absolute, ``~``-expanded path.
 
-    Streams store filesystem paths (``source_path``, per-image ``filename``) so
-    that downstream consumers — finetuning / refinement reloads frames by
-    ``metadata['image']['filename']``, ``write_stream`` copies a header from
-    ``source_path`` — resolve correctly regardless of the current working
-    directory. Normalising to absolute at every ingress makes that robust.
+    A stream's ``source_path`` is stored this way, so that ``write_stream`` finds
+    the header it copies whatever the working directory is by then.  The image
+    filenames inside a stream are not: they stay as the stream wrote them, which
+    is what a split file names and what a written stream must carry.
 
-    Empty strings (e.g. an un-indexed image's filename placeholder) and
-    non-strings pass through unchanged; the call is idempotent on paths that are
-    already absolute.
+    Empty strings and non-strings pass through unchanged; the call is idempotent
+    on paths that are already absolute.
     """
     if not isinstance(p, str) or not p:
         return p
     return os.path.abspath(os.path.expanduser(p))
-
-
-def absolutize_image_filenames(metadata) -> None:
-    """In place: rewrite ``metadata['image']['filename']`` entries to absolute paths.
-
-    Used at the load boundary so a stream written with relative paths comes back
-    with absolute ones. Safe on freshly-built metadata; no-op when the image
-    filename list is absent.
-    """
-    img = metadata.get("image") if metadata else None
-    if not img:
-        return
-    fnames = img.get("filename")
-    if fnames:
-        img["filename"] = [abspath_str(f) for f in fnames]
 
 from torchsx.geometry import Geometry
 from torchsx.io._metadata import StreamMetadata

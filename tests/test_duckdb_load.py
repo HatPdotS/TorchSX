@@ -443,11 +443,7 @@ def test_sfx_round_trip(db_path, tmp_path):
         "beam_energy", "n_pixels", "enrichment", "scale",
     ):
         assert torch.allclose(getattr(b, col), getattr(a, col)), col
-    # .sfx absolutizes image filenames, so compare basenames — and rely on
-    # frame_id, not the filename, as the durable key back to probixi.
-    assert [Path(f).name for f in b.metadata["image"]["filename"]] == [
-        Path(f).name for f in a.metadata["image"]["filename"]
-    ]
+    assert b.metadata["image"]["filename"] == a.metadata["image"]["filename"]
     assert b.metadata["image"]["event"] == a.metadata["image"]["event"]
     assert b.metadata["crystal"]["panel_names"] == a.metadata["crystal"]["panel_names"]
     assert b.metadata["crystal"]["frame_id"] == a.metadata["crystal"]["frame_id"]

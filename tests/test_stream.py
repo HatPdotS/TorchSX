@@ -27,6 +27,22 @@ def test_sfxstream_save_load(sample_core, tmp_path):
     assert torch.equal(loaded.hkl, stream.hkl)
 
 
+def test_sfx_keeps_image_filenames_as_the_stream_wrote_them(sample_core, tmp_path, monkeypatch):
+    """A relative image filename is what a split file names; loading the .sfx
+    from another directory must not turn it into a path under that directory."""
+    from torchsx.io._metadata import StreamMetadata
+
+    meta = StreamMetadata()
+    meta["image"] = {"filename": ["run/a.h5", "/abs/b.h5"], "event": [0, 1]}
+    stream = SFXStream(sample_core.replace(metadata=meta))
+    stream.save(tmp_path / "test.sfx")
+    (tmp_path / "elsewhere").mkdir()
+    monkeypatch.chdir(tmp_path / "elsewhere")
+    loaded = SFXStream.load(tmp_path / "test.sfx")
+    assert loaded.filenames == ["run/a.h5", "/abs/b.h5"]
+    assert loaded.remap_filenames("^run/", "copy/").filenames == ["copy/a.h5", "/abs/b.h5"]
+
+
 def test_sfxstream_filter_crystals(sample_core):
     """Filter crystals via SFXStream API."""
     stream = SFXStream(sample_core)

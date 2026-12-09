@@ -392,8 +392,9 @@ class SFXStream:
     def remap_filenames(self, pattern: str, replacement: str) -> SFXStream:
         """Return a new SFXStream with image filenames transformed by string substitution.
 
-        Each filename has ``pattern`` replaced with ``replacement`` (via
-        ``str.replace``). Use this to redirect HDF5 paths to a local copy.
+        Each filename has ``pattern`` (a regular expression, as for ``re.sub``)
+        replaced with ``replacement``.  Use this to redirect HDF5 paths to a
+        local copy.
 
         Example
         -------
@@ -410,8 +411,7 @@ class SFXStream:
         if not fnames:
             return self
 
-        from torchsx._core import abspath_str
-        new_fnames = [abspath_str(re.sub(pattern, replacement, f)) for f in fnames]
+        new_fnames = [re.sub(pattern, replacement, f) for f in fnames]
 
         new_meta = deepcopy(self._core.metadata)
         new_meta["image"]["filename"] = new_fnames

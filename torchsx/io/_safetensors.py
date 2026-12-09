@@ -14,7 +14,7 @@ from pathlib import Path
 
 import torch
 
-from torchsx._core import BaseStream, JoinSpec, absolutize_image_filenames
+from torchsx._core import BaseStream, JoinSpec
 from torchsx.geometry import Geometry
 from torchsx.io._metadata import StreamMetadata
 from torchsx.levels import Level
@@ -101,10 +101,6 @@ def load_sfx(path: str | Path) -> BaseStream:
         StreamMetadata.from_tensors(meta_tensors, meta_schema)
         if meta_schema else StreamMetadata()
     )
-    # Normalise per-image source paths to absolute (covers streams written with
-    # relative paths); source_path itself is normalised in BaseStream.__init__.
-    absolutize_image_filenames(metadata)
-
     if sidecar.get("format") != "columnar-v2":
         raise ValueError(f"{path} is not a columnar-v2 .sfx file; convert the source again")
     levels = {

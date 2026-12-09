@@ -311,9 +311,7 @@ def load_duckdb(
         "frame_index": [int(i) for i in images["frame_index"]],
     }
     # frame_id is kept verbatim rather than recomputed from (filename, event):
-    # it is the key any write-back to probixi must use, and .sfx rewrites
-    # filenames to absolute paths (``absolutize_image_filenames``), which would
-    # change the sha1 it is derived from.
+    # it is the key any write-back to probixi must use.
     metadata["crystal"] = {
         "panel_names": panel_names,
         "frame_id": [str(f) for f in crys["frame_id"]],
