@@ -37,6 +37,7 @@ torchsx.train --split NAME=PATH --split NAME=PATH --spacegroup SG -o RUN [option
 | Option | Default | |
 |---|---|---|
 | `--steps N` | 400 | Optimizer updates in total, divided evenly over the states (see [States](#states) for patterns of no state). |
+| `--resume CKPT` | | Start from the network of an earlier run's `best.pt` or `last.pt` and train `--steps` more updates (see [Continuing a run](#continuing-a-run)). |
 | `--redundancy N` | 100 | Target observations per reflection in a batch. |
 | `--warmup N` | 25 | Learning-rate warm-up, in updates: the first N of `--steps`, whatever the number of states. |
 | `--lr-schedule` | `constant` | Learning rate after the warm-up: `constant`, or `cosine` decay to zero at the last update. |
@@ -45,7 +46,7 @@ torchsx.train --split NAME=PATH --split NAME=PATH --spacegroup SG -o RUN [option
 | `--prior` | `wilson` | Intensity prior: `wilson`, the only one (see [Intensity prior](#intensity-prior)). |
 | `--tether TERMS` | `gauge` | Directions the likelihood leaves to the model, held at the raw counts; `none` turns it off (see [Sum-of-spots tether](#sum-of-spots-tether)). |
 | `--pseudo-translation` | `auto` | Finds translational pseudo-symmetry in the data and, with a dominant translation, handles its classes of reflections; `off` skips the search (see [Pseudo-translation](#pseudo-translation)). |
-| `--seed N` | 0 | Network initialization and batch sampling. |
+| `--seed N` | 0 | Network initialization, validation crystals and batch sampling. With `--resume`: the checkpoint's seed. |
 | `--device` | `cuda` if available | `cuda` or `cpu`. |
 
 ### Output
@@ -56,7 +57,7 @@ torchsx.train --split NAME=PATH --split NAME=PATH --spacegroup SG -o RUN [option
 | `--no-merge` | | Stop after saving the checkpoints, for a separate `torchsx.merge`. |
 | `--tether-report` | off | Report the tether's terms over each state's merged observations in `merged.metrics.json` (see [Sum-of-spots tether](#sum-of-spots-tether)). |
 | `--free-from FILE` | 5 % new | Copy the free set from an `.mtz` (`R-free-flags` or `FreeR_flag`). |
-| `--cache DIR` | `RUN/prepared` | Where the prepared observations are stored. The store depends on the inputs and the measurement settings, not on the states. |
+| `--cache DIR` | `RUN/prepared` | Where the prepared observations are stored. The store depends on the inputs and the measurement settings, not on the states. With `--resume`, the store next to the checkpoint is used when there is one. |
 
 `torchsx.train --help` lists the same options.
 
@@ -85,6 +86,39 @@ torchsx.train --split NAME=PATH --split NAME=PATH --spacegroup SG -o RUN [option
 
 The halves share the network. For independent merges, train two runs on
 disjoint sets of patterns.
+
+### Continuing a run
+
+```bash
+torchsx.train STREAM --resume RUN/last.pt -o RUN2 --steps 400
+```
+
+`--resume` starts from a checkpoint instead of a new network and trains
+`--steps` more updates. The checkpoint holds the network and what was fitted
+with it, not the optimizer: the run starts a new optimizer, with its warm-up.
+`last.pt` continues from the end of a run and `best.pt` from its best
+validation loss.
+
+The checkpoint supplies what it supplies to `torchsx.merge`: the model, the
+miss component, the detector noise, the tether, the pseudo-translation classes
+and the measurement settings. The options that define a new model
+(`--miss-frac`, `--detector-noise`, `--noise-terms`, `--tether`,
+`--pseudo-translation`) are therefore refused with `--resume`; the input,
+measurement and training options work as in any run. The streams are given
+again and may be the same data, more of it, or other states.
+
+Without `--seed` the run takes the checkpoint's seed and so holds out the same
+validation crystals; with another seed it would validate on crystals the
+network has trained on, and says so. Batches are drawn on from where the
+checkpoint's run had come to, not over the same ones again. The validation of
+the starting network counts for `best.pt`, so `best.pt` is never worse on the
+validation crystals than the checkpoint the run started from. `run.json`
+records the checkpoint and the number of updates its network has had.
+
+Give a new run directory to keep the earlier run's checkpoints and merge: with
+the same directory, `best.pt`, `last.pt` and the merged files are replaced.
+The prepared store next to the checkpoint is reused, so the data are not
+prepared again.
 
 ## torchsx.merge
 
@@ -343,7 +377,8 @@ the modulation and the classes from the checkpoint.
 ## Cache and reproducibility
 
 The prepared observations are stored in `--cache` (default `RUN/prepared`;
-`torchsx.merge` uses the checkpoint's directory). A later run with the same
+`torchsx.merge` uses the checkpoint's directory, and so does
+`torchsx.train --resume` when a store is there). A later run with the same
 inputs and preparation settings reuses it: the store records the input
 contents and settings, and a mismatch is an error rather than a silent reparse.
 Moved but identical files are accepted. For changed inputs or split

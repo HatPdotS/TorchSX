@@ -184,6 +184,9 @@ detail.
 
 - `torchsx.merge run/best.pt more.stream -o merged.mtz` merges new or additional
   data with a trained network.
+- `torchsx.train indexed.stream --resume run/last.pt -o run2/` trains a network
+  further, starting from a checkpoint
+  ([Continuing a run](https://github.com/HatPdotS/TorchSX/blob/master/docs/cli.md#continuing-a-run)).
 - `torchsx.merge-stats A/merged.mtz B/merged.mtz -o stats/` compares merges:
   completeness, CC1/2, R_split and, for light/dark pairs, the information in
   ΔF ([docs/merge_stats.md](https://github.com/HatPdotS/TorchSX/blob/master/docs/merge_stats.md)).

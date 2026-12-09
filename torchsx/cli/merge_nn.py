@@ -18,13 +18,9 @@ from torchsx.merge_stats import r_split
 def _build_parser():
     p = argparse.ArgumentParser(prog="torchsx.merge", description="Export raw posterior full/half MTZs for every supplied state.")
     p.add_argument("ckpt", type=Path, help="checkpoint from torchsx.train")
-    P.add_data_args(p)
-    P.add_model_args(p)
-    P.add_free_args(p)
-    p.add_argument("-o", "--out", type=Path, required=True,
-                   help="output MTZ, e.g. merged.mtz; with several states one file per state, "
-                        "merged_STATE.mtz, each with its _half1/_half2 companions; time and GPU "
-                        "memory by phase go to merged.resources.json")
+    P.add_shared_args(p, out="output MTZ, e.g. merged.mtz; with several states one file per state, "
+                             "merged_STATE.mtz, each with its _half1/_half2 companions; time and GPU "
+                             "memory by phase go to merged.resources.json")
     return p
 
 
@@ -33,42 +29,26 @@ def main(argv: list[str] | None = None) -> None:
     import torch
 
     P.configure_torch()
-    from torchsx.nn.train_amortized import AmortizedTrainer, TrainConfig
+    from torchsx.nn.train_amortized import AmortizedTrainer
 
     probe = P.ResourceProbe(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     probe.begin("prepare")
-    ckpt = torch.load(args.ckpt, map_location="cpu", weights_only=False)
-    print(f"checkpoint {args.ckpt} (step {ckpt.get('best_step')}, "
-          f"heldout {ckpt.get('best_heldout')})", flush=True)
+    ckpt = P.load_checkpoint(args.ckpt)
     if args.seed is None:
-        args.seed = ((ckpt.get("data") or {}).get("training") or {}).get("config", {}).get("seed", 0)
+        args.seed = P.checkpoint_seed(ckpt)
     bundle = P.load_prep(args, recipe_defaults=ckpt.get("data") or {})
     prep, params, scale, obj, S = P.build_stack(bundle, args, ckpt=ckpt)
 
-    cfg = TrainConfig(
-        max_obs_per_batch=P.READOUT_MAX_OBS, posterior_k_coarse=S["k_coarse"], posterior_m_fine=S["m_fine"],
-        posterior_n_sigma=S["n_sigma"], posterior_max_halfwidth=S["max_halfwidth"],
-        stream_batches=True,
-        locate_windows=(8.0, 1.0, 0.125),
-        posterior_prior=S["prior"], wilson_degree=S["wilson_degree"],
-        heldout_frac=0.05, device=S["device"], outdir=str(args.out.parent),
+    cfg = P.trainer_config(
+        S, max_obs_per_batch=P.READOUT_MAX_OBS, posterior_k_coarse=S["k_coarse"],
+        posterior_m_fine=S["m_fine"], posterior_n_sigma=S["n_sigma"], outdir=str(args.out.parent),
     )
     tr = AmortizedTrainer(prep, scale, obj, params, config=cfg)
     tr.set_reciprocal_basis(S["basis"])
-    restore_wilson_surface(tr, prep, ckpt, names=bundle.split_names)
-    restore_intensity_modulation(tr, prep, ckpt)
-    if (ckpt.get("scale") or {}).get("phase_classes"):
-        from torchsx.merging.scale.pseudo_translation import PhaseClasses
-        tr.set_phase_classes(PhaseClasses.from_definition(ckpt["scale"]["phase_classes"]))
-    # Strict: a checkpoint from another version of the model fails here rather
-    # than merging with some of its weights silently left out.
-    try:
-        scale.load_state_dict(ckpt["state_dict"])
-    except RuntimeError as exc:
-        raise SystemExit(f"checkpoint does not match this version's model; retrain it.\n{exc}")
     # The network weights, the fitted feature standardisation and the Wilson
     # surface come from the checkpoint; everything per reflection is formed
     # from the supplied data, as in training.
+    P.restore_checkpoint(tr, prep, ckpt, names=bundle.split_names)
     scale.eval()
 
     names = bundle.split_names or [""]
@@ -84,59 +64,6 @@ def main(argv: list[str] | None = None) -> None:
     finally:
         tr.close()
     print(probe.report(), flush=True)
-
-
-def restore_wilson_surface(tr, prep, ckpt, names=None) -> None:
-    """Install the checkpoint's Wilson surfaces on these reflections.
-
-    A surface belongs to the network's scale convention, so a merge evaluates
-    the stored basis definition on the supplied reflections and applies the
-    stored coefficients, whatever reflection set they were solved on.  They are
-    where each state's merge starts: it solves its own surface on all of its
-    observations.  Each input state starts from the surface of the trained
-    state of the same name (``names`` against the checkpoint's ``splits``), or
-    of the same position when the checkpoint and the inputs carry the same
-    unnamed states; any other state from the first trained state's surface.
-    """
-    if tr.cfg.posterior_prior != "wilson":
-        return
-    surface = ckpt.get("wilson_surface")
-    if surface is None:
-        raise SystemExit("the checkpoint carries no Wilson surface")
-    coefs, trained = list(surface["coef"]), list(ckpt.get("splits") or [])
-    names = list(names or [])
-    chosen = []
-    for k in range(len(tr.targets)):
-        name = names[k] if k < len(names) else None
-        if name is not None and name in trained:
-            chosen.append(coefs[trained.index(name)])
-        elif not names and not trained and len(coefs) == len(tr.targets):
-            chosen.append(coefs[k])
-        else:
-            chosen.append(coefs[0])
-    from torchsx.merging.priors.reciprocal_basis import ReciprocalBasis
-    phi = ReciprocalBasis.from_definition(surface["basis"]).evaluate(prep.hkl_valid)
-    for t, c in zip(tr.targets, chosen):
-        c = c.to(t.wilson_coef.device)
-        t.set_basis(phi.to(t.wilson_coef.device))
-        t.set_wilson_coef(c)
-
-
-def restore_intensity_modulation(tr, prep, ckpt) -> None:
-    """Install the checkpoint's prior modulation (:mod:`torchsx.merging.priors.modulation`),
-    evaluated on these reflections, on the trained surfaces; nothing when it has none."""
-    d = ckpt.get("intensity_modulation")
-    if d is None:
-        return
-    import torch
-
-    from torchsx.merging.priors.modulation import PhaseModulation
-    mod = PhaseModulation.from_definition(d)
-    log_mod = torch.as_tensor(mod.log_prior_offset(
-        prep.hkl_valid.long().cpu().numpy(), (1.0 / prep.d_spacing.double() ** 2).cpu().numpy()),
-        dtype=torch.float32)
-    for t in tr.targets:
-        t.set_modulation(log_mod.to(t.wilson_log_mod.device))
 
 
 def _export_crystals(tr, k: int):

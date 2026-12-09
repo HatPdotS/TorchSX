@@ -69,7 +69,7 @@ def test_target_reads_the_offset_and_fits_the_smooth_part_under_it():
 
 
 def test_trainer_installs_it_and_the_merge_restores_it(tmp_path):
-    from torchsx.cli.merge_nn import restore_intensity_modulation
+    from torchsx.cli._pipeline import restore_intensity_modulation
     tr = _trainer(tmp_path)
     try:
         h = tr.prep.hkl_valid.long().numpy()

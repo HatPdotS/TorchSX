@@ -117,7 +117,10 @@ def test_research_options_parse_but_stay_out_of_help():
     assert a.tether_weight == 2.0 and a.tether is None
     assert parser.parse_args(['x.stream', '-o', 'run', '--tether', 'gauge']).tether == ('gauge',)
     assert parser.parse_args(['x.stream', '-o', 'run', '--tether', 'none']).tether == ()
-    assert parser.parse_args(['x.stream', '-o', 'run']).pseudo_translation == 'auto'
+    # the options of a new model default to None: --resume asks only whether one was given
+    plain = parser.parse_args(['x.stream', '-o', 'run'])
+    assert all(getattr(plain, dest) is None for dest in train.MODEL_FLAGS)
+    assert plain.tether_weight is None and plain.resume is None
     assert parser.parse_args(['x.stream', '-o', 'run', '--no-refine-geometry']).refine_geometry is False
     assert parser.parse_args(['x.stream', '-o', 'run']).steps == 400
 
@@ -392,3 +395,87 @@ def test_validation_interval_does_not_grow_with_the_states(tmp_path,monkeypatch)
     train.main(['x.stream','-o',str(run),'--device','cpu','--steps','6','--eval-every','2','--no-merge'])
     assert _validations(run)==[2,4,6]
     assert json.loads((run/'run.json').read_text())['training']['evaluate_every']==2
+
+
+def test_resume_continues_from_a_checkpoint(tmp_path,monkeypatch):
+    _two_state_bundle(monkeypatch)
+    first,again,more=tmp_path/'first',tmp_path/'again',tmp_path/'more'
+    train.main(['x.stream','-o',str(first),'--device','cpu','--steps','4','--seed','17','--miss-frac','0.1',
+                '--tether-weight','2','--no-merge'])
+    start=torch.load(first/'last.pt',weights_only=False)
+    assert start['updates']==4
+
+    # no update: the run holds the checkpoint's network, settings, seed and validation crystals
+    train.main(['x.stream','-o',str(again),'--device','cpu','--resume',str(first/'last.pt'),'--steps','0',
+                '--no-merge'])
+    same=torch.load(again/'last.pt',weights_only=False)
+    assert same['state_dict'].keys()==start['state_dict'].keys()
+    for key,value in start['state_dict'].items():
+        torch.testing.assert_close(same['state_dict'][key],value)
+    for key in ('encoder','scale','scatter','likelihood','quadrature','splits','updates'):
+        assert same[key]==start[key], key
+    assert same['scale']['lam_tether']==2.0
+    assert same['data']['training']['config']['seed']==17
+    assert torch.equal(same['heldout_crystals'],start['heldout_crystals'])
+    resumed=same['data']['training']['resumed_from']
+    assert resumed=={'checkpoint':str((first/'last.pt').resolve()),'updates':4}
+    for a,b in zip(same['wilson_surface']['coef'],start['wilson_surface']['coef']):
+        torch.testing.assert_close(a,b)
+
+    # four more updates: counted on, and the starting network is the first candidate for best.pt
+    train.main(['x.stream','-o',str(more),'--device','cpu','--resume',str(first/'last.pt'),'--steps','4',
+                '--eval-every','2'])
+    assert _validations(more)==[0,2,4]
+    last,best=(torch.load(more/name,weights_only=False) for name in ('last.pt','best.pt'))
+    assert last['updates']==8 and best['updates']==4+best['best_step']
+    assert any(not torch.equal(last['state_dict'][k],v) for k,v in start['state_dict'].items())
+    assert len(list(more.glob('*.mtz')))==6
+    # and its checkpoint merges and resumes like any other
+    merge_nn.main([str(more/'last.pt'),'x.stream','-o',str(tmp_path/'m.mtz'),'--device','cpu'])
+    train.main(['x.stream','-o',str(tmp_path/'third'),'--device','cpu','--resume',str(more/'last.pt'),
+                '--steps','1','--no-merge'])
+    assert torch.load(tmp_path/'third'/'last.pt',weights_only=False)['updates']==9
+
+
+def test_resume_refuses_the_options_of_a_new_model_and_warns_of_another_seed(tmp_path,monkeypatch):
+    _two_state_bundle(monkeypatch)
+    first=tmp_path/'first'
+    train.main(['x.stream','-o',str(first),'--device','cpu','--steps','2','--seed','17','--no-merge'])
+    resume=['x.stream','--device','cpu','--resume',str(first/'best.pt'),'--no-merge']
+    for option in (['--d-model','32'],['--miss-frac','0.2'],['--tether','none'],['--pseudo-translation','off'],
+                   ['--detector-noise','off'],['--no-refine-geometry']):
+        with pytest.raises(SystemExit,match=option[0].replace('--no-','--')):
+            train.main([*resume,'-o',str(tmp_path/'refused'),*option])
+    assert not (tmp_path/'refused').exists()
+    with pytest.raises(SystemExit,match='cannot read checkpoint'):
+        train.main(['x.stream','-o',str(tmp_path/'none'),'--resume',str(tmp_path/'missing.pt')])
+    with pytest.warns(UserWarning,match='validation crystals were training crystals'):
+        train.main([*resume,'-o',str(tmp_path/'reseeded'),'--steps','0','--seed','3'])
+    with warnings.catch_warnings():
+        warnings.filterwarnings('error',message='.*validation crystals were training')
+        train.main([*resume,'-o',str(tmp_path/'same'),'--steps','0'])
+
+
+def test_resumed_batches_go_on_where_the_checkpoint_ended():
+    from torchsx.nn.train_amortized import CrystalIndex
+    condition=torch.tensor([0,1]).repeat(20)
+    index=CrystalIndex(torch.arange(40).repeat_interleave(3),40,condition)
+    def trainer(before):
+        return SimpleNamespace(step_i=0,n_conditions=2,train_crystals=torch.arange(40),condition=condition,
+                               index=index,updates_before=before,cfg=SimpleNamespace(seed=7,max_obs_per_batch=30))
+    new,resumed=trainer(0),trainer(5)
+    for step in range(4):
+        k0,rows0=train._batch(new,step+5)
+        k1,rows1=train._batch(resumed,step)
+        assert k0==k1 and torch.equal(rows0,rows1)
+    assert not torch.equal(train._batch(new,1)[1],train._batch(resumed,1)[1])
+
+
+def test_the_store_next_to_a_resumed_checkpoint_is_reused(tmp_path):
+    args=SimpleNamespace(ckpt=None,resume=tmp_path/'old'/'last.pt',out=tmp_path/'new')
+    assert P._default_cache(args)==tmp_path/'new'/'prepared'
+    (tmp_path/'old'/'prepared').mkdir(parents=True)
+    (tmp_path/'old'/'prepared'/'meta.json').write_text('{}')
+    assert P._default_cache(args)==tmp_path/'old'/'prepared'
+    assert P._default_cache(SimpleNamespace(resume=None,out=tmp_path/'new'))==tmp_path/'new'/'prepared'
+    assert P._default_cache(SimpleNamespace(ckpt=tmp_path/'run'/'best.pt',out=tmp_path/'o.mtz'))==tmp_path/'run'/'prepared'
