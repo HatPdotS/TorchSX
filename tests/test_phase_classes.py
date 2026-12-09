@@ -131,6 +131,29 @@ def test_end_to_end(tmp_path, monkeypatch):
                           rtol=1e-4, atol=1e-7)
 
 
+def test_a_resumed_run_keeps_the_classes_without_searching(tmp_path, monkeypatch):
+    """--resume takes the classes, the modulation and the tether's phase term from the
+    checkpoint: it holds them in training and writes them to its own checkpoints."""
+    import pytest
+
+    from torchsx.cli import train
+
+    _cli(monkeypatch)
+    _found(monkeypatch, train)
+    run, more = tmp_path / 'run', tmp_path / 'more'
+    train.main(['x.stream', '-o', str(run), '--device', 'cpu', '--steps', '2', '--seed', '3', '--no-merge'])
+    ck = torch.load(run / 'last.pt', weights_only=False)
+    monkeypatch.setattr(train, "find_used_translations", lambda *a: pytest.fail("searched again"))
+    train.main(['x.stream', '-o', str(more), '--device', 'cpu', '--steps', '2', '--resume', str(run / 'last.pt'),
+                '--no-merge'])
+    resumed = torch.load(more / 'last.pt', weights_only=False)
+    assert resumed['scale']['tether'] == ['gauge', 'phase']
+    assert resumed['scale']['phase_classes'] == ck['scale']['phase_classes']
+    assert resumed['intensity_modulation'] == ck['intensity_modulation'] is not None
+    steps = [json.loads(line) for line in (more / 'metrics.jsonl').read_text().splitlines()]
+    assert all(math.isfinite(r['tether_phase']) for r in steps if r.get('phase') == 'train')
+
+
 def test_off_skips_the_search_and_none_is_refused_with_a_translation(tmp_path, monkeypatch):
     import pytest
 

@@ -232,7 +232,7 @@ def test_no_basis_no_training_under_the_wilson_prior(tmp_path):
 
 
 def test_merge_takes_each_state_surface_by_name(tmp_path):
-    from torchsx.cli.merge_nn import restore_wilson_surface
+    from torchsx.cli._pipeline import restore_wilson_surface
     tr = _trainer(tmp_path)
     try:
         b = tr.reciprocal_basis

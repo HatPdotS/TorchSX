@@ -533,6 +533,9 @@ class AmortizedTrainer:
         self.averaging: dict | None = None
         self.logger = MetricLogger(self.cfg.outdir)
         self.step_i = 0
+        #: Updates the network had before this run: those of the checkpoint a
+        #: resumed run starts from, 0 otherwise.  Checkpoints record the total.
+        self.updates_before = 0
         self.best_heldout = float("inf")
         self.best_step = -1
         self._best_state: dict | None = None
@@ -1100,6 +1103,9 @@ class AmortizedTrainer:
                 "detector_noise": self._detector_noise_record(),
                 "best_step": self.best_step,
                 "best_heldout": self.best_heldout,
+                # updates behind these weights, over every run they were resumed through
+                "updates": int(self.updates_before) + int(
+                    self.best_step if self._best_state is not None else self.step_i),
                 "average_last": int(self.cfg.average_last),
                 "averaging": self._best_averaging if self._best_state is not None else self.averaging,
                 "n_crystals": self.index.n_crystals,

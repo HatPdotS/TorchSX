@@ -654,7 +654,8 @@ def test_checkpoint_round_trip_rebuilds_the_same_model(tmp_path, flags, anchor):
     tether's gauge term, the basis projection without it); merge_nn rebuilds the stack
     without flags, evaluates the same surface and reproduces the predictions."""
     from torchsx.cli import _pipeline as P
-    from torchsx.cli.merge_nn import _build_parser as merge_parser, restore_wilson_surface
+    from torchsx.cli.merge_nn import _build_parser as merge_parser
+    from torchsx.cli._pipeline import restore_wilson_surface
     from torchsx.cli.train import _build_parser as train_parser
 
     prep, params, *_ = _synthetic(n_hkl=20, n_xtal=12, per=10)

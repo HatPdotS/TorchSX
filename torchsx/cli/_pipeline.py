@@ -178,6 +178,19 @@ def _splits_from_args(args) -> list[tuple[str, Path]]:
     return out
 
 
+def _default_cache(args) -> Path:
+    """The prepared store of a run without ``--cache``: ``RUN/prepared`` in
+    training, the checkpoint's directory in a merge, and in a resumed training
+    the checkpoint's directory when it holds a store, so the run it continues
+    is not prepared again."""
+    if getattr(args, "ckpt", None):
+        return args.ckpt.parent / "prepared"
+    resume = getattr(args, "resume", None)
+    if resume and (resume.parent / "prepared" / "meta.json").is_file():
+        return resume.parent / "prepared"
+    return args.out / "prepared"
+
+
 def merged_states(names, n_states: int) -> list[int]:
     """The states that are merged: all but the patterns of no dataset."""
     return [k for k in range(n_states) if not (k < len(names) and names[k] == UNASSIGNED)]
@@ -248,8 +261,7 @@ def load_prep(args, *, recipe_defaults: dict | None = None, verbose: bool = True
 
     cache = args.cache_prep
     if cache is None and getattr(args, "out", None) is not None:
-        run = args.ckpt.parent if getattr(args, "ckpt", None) else args.out
-        cache = run / "prepared"
+        cache = _default_cache(args)
     stored = None
     if cache is not None and (cache / "meta.json").is_file():
         stored = json.loads((cache / "meta.json").read_text())
@@ -524,7 +536,7 @@ def _memberships(args, splits, prep, *, unassigned: str = "train", verbose: bool
 
 def add_free_args(p: argparse.ArgumentParser) -> None:
     p.set_defaults(free_frac=0.05, free_seed=20260902)
-    p.add_argument("--seed", type=int, default=None, help="random seed (default 0; merge reuses the run seed)")
+    p.add_argument("--seed", type=int, default=None, help="random seed (default 0; a merge and a resumed training reuse the run's seed)")
     p.add_argument("--free-from", type=Path, default=None,
                    help="take the free set from an existing .mtz (FreeR_flag / "
                         "R-free-flags) or a .pkl of {(h,k,l): flag} on the "
@@ -866,6 +878,150 @@ def add_model_args(p: argparse.ArgumentParser) -> None:
                    help="report the sum-of-spots tether's terms over each state's merged observations "
                         "in merged.metrics.json; the fit holds all of a state's observations on the "
                         "device at once")
+
+
+def add_shared_args(p: argparse.ArgumentParser, *, out: str) -> None:
+    """Every option ``torchsx.train`` and ``torchsx.merge`` both take, defined
+    once so the two cannot drift apart: inputs and measurement, device and
+    prior, the free set and the seed, and ``-o`` with the command's own ``out``
+    help."""
+    add_data_args(p)
+    add_model_args(p)
+    add_free_args(p)
+    p.add_argument("-o", "--out", type=Path, required=True, help=out)
+
+
+# ── checkpoints ────────────────────────────────────────────────────────
+#
+# A merge and a resumed training set up from a checkpoint the same way:
+# load_checkpoint, load_prep(recipe_defaults=ckpt["data"]), build_stack(ckpt=ckpt),
+# a trainer from trainer_config, then restore_checkpoint.
+
+
+def load_checkpoint(path) -> dict:
+    """A checkpoint of ``torchsx.train`` (``best.pt`` or ``last.pt``), on the host."""
+    import torch
+
+    try:
+        ckpt = torch.load(path, map_location="cpu", weights_only=False)
+    except (OSError, pickle.UnpicklingError, EOFError, RuntimeError) as exc:
+        raise SystemExit(f"cannot read checkpoint {path}: {exc}") from None
+    if not isinstance(ckpt, dict) or "state_dict" not in ckpt:
+        raise SystemExit(f"{path} is not a checkpoint of torchsx.train")
+    print(f"checkpoint {path} (step {ckpt.get('best_step')}, "
+          f"heldout {ckpt.get('best_heldout')})", flush=True)
+    return ckpt
+
+
+def checkpoint_seed(ckpt: dict) -> int:
+    """The seed of the run that wrote ``ckpt``: with it a merge draws the same
+    halves, and a resumed training the same validation crystals."""
+    return int(((ckpt.get("data") or {}).get("training") or {}).get("config", {}).get("seed", 0))
+
+
+def checkpoint_updates(ckpt: dict) -> int:
+    """How many updates the checkpoint's network has had, over every run it
+    was resumed through."""
+    if ckpt.get("updates") is not None:
+        return int(ckpt["updates"])
+    return max(0, int(ckpt.get("best_step") or 0))       # written before resuming existed
+
+
+def checkpoint_tether(ckpt: dict) -> tuple[tuple, float]:
+    """``(terms, weight)`` of the sum-of-spots tether the checkpoint was trained with."""
+    sc = ckpt.get("scale") or {}
+    if "tether" not in sc:
+        raise SystemExit("checkpoint does not record 'tether'; it was written by another "
+                         "version of torchsx. Retrain it.")
+    return tuple(sc["tether"]), float(sc.get("lam_tether", 1.0))
+
+
+def trainer_config(settings: dict, **fields):
+    """The :class:`~torchsx.nn.train_amortized.TrainConfig` of a CLI run: what
+    training and the merge must agree on, from :func:`build_stack`'s
+    ``settings``, plus the command's own ``fields``."""
+    from torchsx.nn.train_amortized import TrainConfig
+
+    return TrainConfig(**{**dict(
+        posterior_max_halfwidth=settings["max_halfwidth"],
+        locate_windows=(8.0, 1.0, 0.125),
+        posterior_prior=settings["prior"], wilson_degree=settings["wilson_degree"],
+        stream_batches=True, heldout_frac=0.05, device=settings["device"],
+    ), **fields})
+
+
+def restore_checkpoint(tr, prep, ckpt: dict, names=None) -> None:
+    """Put a checkpoint's fitted state on a trainer whose stack came from
+    ``build_stack(ckpt=ckpt)`` (which restores the objective's scalars and the
+    detector noise): the Wilson surfaces, the prior's modulation, the
+    pseudo-translation classes and the network's weights.  Everything per
+    reflection is formed from the supplied data, as in training."""
+    restore_wilson_surface(tr, prep, ckpt, names=names)
+    restore_intensity_modulation(tr, prep, ckpt)
+    if (ckpt.get("scale") or {}).get("phase_classes"):
+        from torchsx.merging.scale.pseudo_translation import PhaseClasses
+        tr.set_phase_classes(PhaseClasses.from_definition(ckpt["scale"]["phase_classes"]))
+    # Strict: a checkpoint from another version of the model fails here rather
+    # than running with some of its weights silently left out.
+    try:
+        tr.scale.load_state_dict(ckpt["state_dict"])
+    except RuntimeError as exc:
+        raise SystemExit(f"checkpoint does not match this version's model; retrain it.\n{exc}")
+
+
+def restore_wilson_surface(tr, prep, ckpt, names=None) -> None:
+    """Install the checkpoint's Wilson surfaces on these reflections.
+
+    A surface belongs to the network's scale convention, so a merge evaluates
+    the stored basis definition on the supplied reflections and applies the
+    stored coefficients, whatever reflection set they were solved on.  They are
+    where each state's merge starts: it solves its own surface on all of its
+    observations.  Each input state starts from the surface of the trained
+    state of the same name (``names`` against the checkpoint's ``splits``), or
+    of the same position when the checkpoint and the inputs carry the same
+    unnamed states; any other state from the first trained state's surface.
+    """
+    if tr.cfg.posterior_prior != "wilson":
+        return
+    surface = ckpt.get("wilson_surface")
+    if surface is None:
+        raise SystemExit("the checkpoint carries no Wilson surface")
+    coefs, trained = list(surface["coef"]), list(ckpt.get("splits") or [])
+    names = list(names or [])
+    chosen = []
+    for k in range(len(tr.targets)):
+        name = names[k] if k < len(names) else None
+        if name is not None and name in trained:
+            chosen.append(coefs[trained.index(name)])
+        elif not names and not trained and len(coefs) == len(tr.targets):
+            chosen.append(coefs[k])
+        else:
+            chosen.append(coefs[0])
+    from torchsx.merging.priors.reciprocal_basis import ReciprocalBasis
+    phi = ReciprocalBasis.from_definition(surface["basis"]).evaluate(prep.hkl_valid)
+    for t, c in zip(tr.targets, chosen):
+        c = c.to(t.wilson_coef.device)
+        t.set_basis(phi.to(t.wilson_coef.device))
+        t.set_wilson_coef(c)
+
+
+def restore_intensity_modulation(tr, prep, ckpt) -> None:
+    """Install the checkpoint's prior modulation (:mod:`torchsx.merging.priors.modulation`),
+    evaluated on these reflections, on the trained surfaces; nothing when it has none.
+    The trainer keeps its definition, so a checkpoint it writes records it again."""
+    d = ckpt.get("intensity_modulation")
+    if d is None:
+        return
+    import torch
+
+    from torchsx.merging.priors.modulation import PhaseModulation
+    mod = PhaseModulation.from_definition(d)
+    log_mod = torch.as_tensor(mod.log_prior_offset(
+        prep.hkl_valid.long().cpu().numpy(), (1.0 / prep.d_spacing.double() ** 2).cpu().numpy()),
+        dtype=torch.float32)
+    for t in tr.targets:
+        t.set_modulation(log_mod.to(t.wilson_log_mod.device))
+    tr.intensity_modulation = d
 
 
 # Checkpoint ``kind`` markers for the corrected detection stack.

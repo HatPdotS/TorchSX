@@ -46,10 +46,12 @@ def _fraction(value):
 
 def _build_parser():
     p = argparse.ArgumentParser(prog="torchsx.train", description=__doc__)
-    P.add_data_args(p)
-    P.add_model_args(p)
-    P.add_free_args(p)
-    p.add_argument("-o", "--out", type=Path, required=True, help="run directory")
+    P.add_shared_args(p, out="run directory")
+    p.add_argument("--resume", type=Path, default=None, metavar="CKPT",
+                   help="continue from a checkpoint of torchsx.train (best.pt or last.pt): its network "
+                        "and fitted settings are the start of this run, which trains --steps more "
+                        "updates with a new optimizer.  The model and the measurement settings come "
+                        "from the checkpoint, as in torchsx.merge")
     p.add_argument("--steps", type=_steps, default=400,
                    help="total optimizer updates, balanced across states (default 400)")
     p.add_argument("--miss-frac", type=_fraction, default=None,
@@ -59,13 +61,13 @@ def _build_parser():
     # Initial fraction of the learnable detector-outlier component (default 0 = off;
     # the merge inherits the checkpoint).
     p.add_argument("--outlier-frac", type=_fraction, default=None, help=argparse.SUPPRESS)
-    p.add_argument("--detector-noise", choices=("off", "auto", "panel"), default="off",
+    p.add_argument("--detector-noise", choices=("off", "auto", "panel"), default=None,
                    help="learned detector variance A + B (lam + sig_b2), fitted with the network. "
                         "off (default): none; auto: one global B (a gain correction on the integrated "
                         "sums) when preparation replaced the declared gain by its calibration, none "
                         "otherwise; panel: per detector panel, terms from --noise-terms. The merge "
                         "inherits the checkpoint")
-    p.add_argument("--noise-terms", default="AB", choices=("AB", "A", "B"),
+    p.add_argument("--noise-terms", default=None, choices=("AB", "A", "B"),
                    help="--detector-noise panel: which of the terms A, B are fitted (default AB; "
                         "B alone is a per-panel gain correction)")
     # Research controls: they work, but --help does not list them.
@@ -82,7 +84,7 @@ def _build_parser():
     # on; off with --no-refine-geometry).
     p.add_argument("--refine-geometry", action=argparse.BooleanOptionalAction, default=None,
                    help=argparse.SUPPRESS)
-    p.add_argument("--pseudo-translation", choices=("off", "auto"), default="auto",
+    p.add_argument("--pseudo-translation", choices=("off", "auto"), default=None,
                    help="translational NCS or a lattice translocation defect: auto (default) finds the "
                         "structure's translations in the Patterson function of the data's plain means.  With "
                         "a dominant one, the Wilson prior's mean follows the modulation of the intensities by "
@@ -94,8 +96,9 @@ def _build_parser():
                         "each reflection's spots: gauge (the rocking-curve integral of the scale is the same "
                         "at every resolution), or none, which pins the scale's smooth gauge by projection "
                         "instead.  Default: gauge.  The merge inherits the checkpoint")
-    # Weight of the tether's penalty (nats^2 per observation, default 1).
-    p.add_argument("--tether-weight", type=_positive, default=1.0, help=argparse.SUPPRESS)
+    # Weight of the tether's penalty (nats^2 per observation, default 1; a resumed run
+    # keeps the checkpoint's).
+    p.add_argument("--tether-weight", type=_positive, default=None, help=argparse.SUPPRESS)
     p.add_argument("--redundancy", type=_positive, default=100,
                    help="target observations per reflection in a batch (default 100)")
     p.add_argument("--no-merge", action="store_true", help="save checkpoints; merge separately")
@@ -117,6 +120,27 @@ def _build_parser():
                         "the step before it), validate, checkpoint and merge the mean of the network after "
                         "each of them (default 5; 0 = the last update alone)")
     return p
+
+
+#: The options that define a new model, by ``dest``.  A checkpoint records what
+#: they decided and :func:`~torchsx.cli._pipeline.build_stack` rebuilds the model
+#: from that record, so ``--resume`` refuses them rather than ignore them.  Each
+#: defaults to None in the parser: given or not is all a resumed run asks.
+MODEL_FLAGS = {
+    "miss_frac": "--miss-frac", "outlier_frac": "--outlier-frac",
+    "detector_noise": "--detector-noise", "noise_terms": "--noise-terms",
+    "context_folds": "--context-folds", "ctx_layers": "--ctx-layers",
+    "query_layers": "--query-layers", "refine_geometry": "--refine-geometry",
+    "d_model": "--d-model", "pseudo_translation": "--pseudo-translation", "tether": "--tether",
+}
+
+
+def refuse_model_flags(args) -> None:
+    """Stop a resumed run that was also given options of a new model."""
+    given = [flag for dest, flag in MODEL_FLAGS.items() if getattr(args, dest, None) is not None]
+    if given:
+        raise SystemExit(f"--resume takes the model from the checkpoint, which decides "
+                         f"{', '.join(given)}; drop {'it' if len(given) == 1 else 'them'}")
 
 
 def schedule(args, n_states: int) -> dict:
@@ -174,7 +198,8 @@ def _batch(tr, step=None):
     import torch
 
     step = tr.step_i if step is None else int(step)
-    k, draw = _state_of_step(tr, step)
+    # a resumed run goes on where its checkpoint's draws ended, not over them again
+    k, draw = _state_of_step(tr, step + getattr(tr, "updates_before", 0))
     pool = tr.train_crystals[_in_state(tr, tr.train_crystals, k)]
     if not pool.numel():
         raise ValueError(f"State {k} has no training crystals after observation filtering")
@@ -248,6 +273,28 @@ def attach_heldout_stream(bundle, name: str = "heldout"):
     return ids
 
 
+def warn_of_trained_validation(tr, ckpt) -> None:
+    """Say so when a resumed run validates on crystals its checkpoint was trained on.
+
+    With the checkpoint's seed and inputs the run holds out the crystals the
+    checkpoint's run held out.  Another ``--seed`` draws others, most of them
+    crystals the network has trained on: their loss flatters the network and
+    ``best.pt`` is chosen on it.  Other inputs cannot be compared and pass.
+    """
+    import torch
+
+    trained = ckpt.get("train_crystals")
+    if trained is None or ckpt.get("n_crystals") != tr.index.n_crystals:
+        return
+    seen = int(torch.isin(tr.heldout_crystals.cpu(), trained.cpu()).sum())
+    if seen:
+        warnings.warn(
+            f"{seen:,} of the {tr.heldout_crystals.numel():,} validation crystals were training "
+            "crystals of the checkpoint (another --seed, or other states): the validation loss "
+            "is lower than on unseen crystals. Resume with the checkpoint's seed to keep its "
+            "validation crystals.", UserWarning, stacklevel=2)
+
+
 def find_used_translations(prep, spacegroup) -> tuple[list[dict], str]:
     """The data's pseudo-translations (:mod:`torchsx.merging.scale.pseudo_translation`),
     every Patterson peak reported; the ones strong enough to use, and why."""
@@ -288,13 +335,15 @@ def install_structured_prior(tr, prep, spacegroup, used) -> None:
           f"q99 {np.quantile(g, 0.99):.3f} over {len(g):,} reflections", flush=True)
 
 
-def run_updates(tr, steps, *, eval_every: int = 100, probe=None):
+def run_updates(tr, steps, *, eval_every: int = 100, probe=None, resumed: bool = False):
     """Run a fixed update budget, evaluating and checkpointing every
     ``eval_every`` updates, whatever the number of states.
     ``probe`` (:class:`~torchsx.cli._pipeline.ResourceProbe`) records every
     update's time.  When the last ``average_last`` updates oscillate, each
     evaluation and checkpoint holds their mean (``tr.averaged()``), and so
-    does the trainer when the budget ends."""
+    does the trainer when the budget ends.  ``resumed``: the run starts from a
+    trained network, whose validation before the first update counts for
+    ``best.pt`` like any later one."""
     evaluate_every = max(1, int(eval_every))
     updates = [0] * tr.n_conditions
     has_validation = bool(tr.heldout_crystals.numel())
@@ -304,7 +353,8 @@ def run_updates(tr, steps, *, eval_every: int = 100, probe=None):
     if upcoming is not None:
         tr.prefetch(upcoming[1])
     if has_validation:
-        tr.evaluate(tr.heldout_crystals, phase="heldout_init", state=held_state)
+        tr.evaluate(tr.heldout_crystals, phase="heldout" if resumed else "heldout_init",
+                    state=held_state)
     for i in range(steps):
         k, rows = upcoming
         if i + 1 < steps:
@@ -351,10 +401,16 @@ def main(argv=None):
     import torch
 
     P.configure_torch()
-    from torchsx.nn.train_amortized import AmortizedTrainer, TrainConfig
+    from torchsx.nn.train_amortized import AmortizedTrainer
     from torchsx.cli.merge_nn import merge_products
 
-    args.seed = 0 if args.seed is None else args.seed
+    ckpt = None
+    if args.resume is not None:
+        refuse_model_flags(args)
+        ckpt = P.load_checkpoint(args.resume)
+    if args.seed is None:
+        # the checkpoint's seed draws the validation crystals its run held out
+        args.seed = P.checkpoint_seed(ckpt) if ckpt else 0
     random.seed(args.seed)
     np.random.seed(args.seed % 2**32)
     torch.manual_seed(args.seed)
@@ -366,43 +422,51 @@ def main(argv=None):
         if not args.split:
             raise SystemExit("--heldout-stream needs named inputs (--split NAME=PATH)")
         args.split = list(args.split) + [f"heldout={args.heldout_stream}"]
-    bundle = P.load_prep(args)
+    bundle = P.load_prep(args, recipe_defaults=(ckpt.get("data") or {}) if ckpt else None)
     heldout_ids = attach_heldout_stream(bundle) if args.heldout_stream is not None else None
-    used, why = ([], "")
-    if args.pseudo_translation == "auto":
-        used, why = find_used_translations(bundle.prep, bundle.spacegroup)
-    classes, tether = None, P.tether_terms(args)
-    if used:
-        if not tether:
-            raise SystemExit("the data have a pseudo-translation, and the tether holds its classes of "
-                             "reflections at their sums of spots: drop --tether none, or pass "
-                             "--pseudo-translation off")
-        classes = phase_classes(bundle.prep, bundle.spacegroup, used, why)
-        tether = tuple(tether) + ("phase",)
-    elif args.pseudo_translation == "auto":
-        print(f"pseudo-translation: {why}; one intensity population and one profile for every "
-              "reflection", flush=True)
-    prep, params, scale, obj, settings = P.build_stack(bundle, args, phase_classes=classes)
+    used, why, classes = [], "", None
+    if ckpt is not None:
+        # the checkpoint's classes, modulation and tether; build_stack and restore_checkpoint install them
+        tether, tether_weight = P.checkpoint_tether(ckpt)
+        if args.tether_weight is not None:
+            tether_weight = args.tether_weight
+    else:
+        tether, tether_weight = P.tether_terms(args), args.tether_weight or 1.0
+        search = (args.pseudo_translation or "auto") == "auto"
+        if search:
+            used, why = find_used_translations(bundle.prep, bundle.spacegroup)
+        if used:
+            if not tether:
+                raise SystemExit("the data have a pseudo-translation, and the tether holds its classes of "
+                                 "reflections at their sums of spots: drop --tether none, or pass "
+                                 "--pseudo-translation off")
+            classes = phase_classes(bundle.prep, bundle.spacegroup, used, why)
+            tether = tuple(tether) + ("phase",)
+        elif search:
+            print(f"pseudo-translation: {why}; one intensity population and one profile for every "
+                  "reflection", flush=True)
+    prep, params, scale, obj, settings = P.build_stack(bundle, args, ckpt=ckpt, phase_classes=classes)
     n_states = max(1, len(bundle.split_names))
-    cfg = TrainConfig(
+    cfg = P.trainer_config(
+        settings,
         target_redundancy=args.redundancy, lr=1e-3,
         **schedule(args, n_states),
         grad_clip=20.0, log_every=25,
         posterior_k_coarse=31, posterior_m_fine=129, posterior_n_sigma=6.0,
-        posterior_max_halfwidth=settings["max_halfwidth"],
-        locate_windows=(8.0, 1.0, 0.125), posterior_prior=settings["prior"],
-        wilson_degree=settings["wilson_degree"],
         posterior_checkpoint_nodes=True,
-        stream_batches=True, heldout_frac=0.05,
-        device=settings["device"], outdir=str(args.out), seed=args.seed,
+        outdir=str(args.out), seed=args.seed,
         heldout_crystal_ids=None if heldout_ids is None else heldout_ids.tolist(),
         noise_lr_mult=args.noise_lr_mult,
-        tether=tether, lam_tether=args.tether_weight,
+        tether=tether, lam_tether=tether_weight,
     )
     tr = AmortizedTrainer(prep, scale, obj, params, config=cfg)
     try:
         tr.set_reciprocal_basis(settings["basis"])
-        if classes is not None:
+        if ckpt is not None:
+            P.restore_checkpoint(tr, prep, ckpt, names=bundle.split_names)
+            tr.updates_before = P.checkpoint_updates(ckpt)
+            warn_of_trained_validation(tr, ckpt)
+        elif classes is not None:
             tr.set_phase_classes(classes)
             install_structured_prior(tr, prep, bundle.spacegroup, used)
         tr.split_names = bundle.split_names
@@ -417,15 +481,22 @@ def main(argv=None):
                       validation="5% of condition-zero crystals; all observations retained for export",
                       evaluate_every=args.eval_every,
                       readout={k: v for k, v in settings.items() if k != "basis"})
+        if ckpt is not None:
+            recipe["resumed_from"] = dict(checkpoint=str(args.resume.resolve()),
+                                          updates=tr.updates_before)
         tr.data_recipe = dict(bundle.recipe, training=recipe)
         (args.out / "run.json").write_text(json.dumps(tr.data_recipe, indent=2) + "\n")
         print(f"train {tr.train_crystals.numel():,}, validation {tr.heldout_crystals.numel():,} crystals; "
               f"{args.steps} total updates across {tr.n_conditions} states", flush=True)
+        if ckpt is not None:
+            print(f"  resumed from {args.resume}: its network has had {tr.updates_before} updates; "
+                  f"a new optimizer, and batches drawn on from there", flush=True)
         if tr.unassigned_share is not None:
             print(f"  the patterns of no dataset are {100 * tr.unassigned_share:.1f} % of the training "
                   f"crystals and take that share of the updates", flush=True)
         probe.begin("train")
-        updates = run_updates(tr, args.steps, eval_every=args.eval_every, probe=probe)
+        updates = run_updates(tr, args.steps, eval_every=args.eval_every, probe=probe,
+                              resumed=ckpt is not None)
         probe.end()
         summary_path = args.out / "training_summary.json"
         enc = getattr(tr.scale, "encoder", None)
