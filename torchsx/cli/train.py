@@ -116,7 +116,7 @@ def _build_parser():
                    help="learning rate after the warm-up: constant (default) or a cosine "
                         "decay to zero at the last update")
     p.add_argument("--average-last", type=int, default=5, metavar="N",
-                   help="when the last N updates per state oscillate (each gradient points back against "
+                   help="when the last N updates oscillate (each gradient points back against "
                         "the step before it), validate, checkpoint and merge the mean of the network after "
                         "each of them (default 5; 0 = the last update alone)")
     return p
@@ -143,16 +143,16 @@ def refuse_model_flags(args) -> None:
                          f"{', '.join(given)}; drop {'it' if len(given) == 1 else 'them'}")
 
 
-def schedule(args, n_states: int) -> dict:
+def schedule(args) -> dict:
     """The learning-rate schedule and the averaging window of a run, as
-    :class:`~torchsx.nn.train_amortized.TrainConfig` fields.  The warm-up is in
-    updates of the one network every state trains, so it does not grow with the
+    :class:`~torchsx.nn.train_amortized.TrainConfig` fields.  Both are in
+    updates of the one network every state trains, so neither grows with the
     number of states: ``--steps`` is the total over all of them, and a warm-up
-    per state would take a share of the run that grows with every state added.
-    The averaging window stays per state, ``--average-last`` updates of each."""
+    or a window per state would take a share of the run that grows with every
+    state added."""
     return dict(warmup_steps=25 if args.warmup is None else max(0, args.warmup),
                 lr_schedule=args.lr_schedule, total_steps=args.steps,
-                average_last=max(0, args.average_last) * n_states)
+                average_last=max(0, args.average_last))
 
 
 def unassigned_share(tr, names) -> float | None:
@@ -446,11 +446,10 @@ def main(argv=None):
             print(f"pseudo-translation: {why}; one intensity population and one profile for every "
                   "reflection", flush=True)
     prep, params, scale, obj, settings = P.build_stack(bundle, args, ckpt=ckpt, phase_classes=classes)
-    n_states = max(1, len(bundle.split_names))
     cfg = P.trainer_config(
         settings,
         target_redundancy=args.redundancy, lr=1e-3,
-        **schedule(args, n_states),
+        **schedule(args),
         grad_clip=20.0, log_every=25,
         posterior_k_coarse=31, posterior_m_fine=129, posterior_n_sigma=6.0,
         posterior_checkpoint_nodes=True,

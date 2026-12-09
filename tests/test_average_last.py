@@ -146,7 +146,7 @@ def test_run_updates_keeps_the_latest_update_when_steady(tmp_path):
         tr.close()
 
 
-def test_train_cli_averages_the_last_five_updates_per_state_by_default():
+def test_train_cli_averages_the_last_five_updates_by_default():
     a = train._build_parser().parse_args(["x.stream", "-o", "run"])
     assert a.average_last == 5
     a = train._build_parser().parse_args(["x.stream", "-o", "run", "--average-last", "0"])

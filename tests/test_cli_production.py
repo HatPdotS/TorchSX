@@ -283,6 +283,7 @@ def test_joint_train_and_checkpoint_readout(tmp_path,monkeypatch,merge_friedel):
     assert ck['scatter']['n_components']==4
     assert ck['likelihood']['bg_mean_offset']==0.1
     assert ck['data']['training']['config']['seed']==17
+    assert ck['average_last']==5  # updates of the run, not five per state
     assert (ck['wilson_surface'] is not None and len(ck['wilson_surface']['coef'])==2)
     assert ck['posterior_grid']['prior']==prior
     assert ck['data']['training']['config']['posterior_prior']==prior
