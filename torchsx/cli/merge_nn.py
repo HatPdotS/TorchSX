@@ -45,10 +45,10 @@ def main(argv: list[str] | None = None) -> None:
     )
     tr = AmortizedTrainer(prep, scale, obj, params, config=cfg)
     tr.set_reciprocal_basis(S["basis"])
-    # The network weights, the fitted feature standardisation and the Wilson
-    # surface come from the checkpoint; everything per reflection is formed
-    # from the supplied data, as in training.
-    P.restore_checkpoint(tr, prep, ckpt, names=bundle.split_names)
+    # The network weights and the fitted feature standardisation come from the
+    # checkpoint; everything per reflection is formed from the supplied data,
+    # as in training, and each state's Wilson surface is solved on its merge.
+    P.restore_checkpoint(tr, ckpt)
     scale.eval()
 
     names = bundle.split_names or [""]

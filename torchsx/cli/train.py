@@ -229,10 +229,10 @@ def _batch(tr, step=None):
 
 def _save_current(tr, path):
     """Save the final/current weights without changing the best-validation snapshot."""
-    keys = ("_best_state", "_best_obj_state", "_best_wilson", "best_step", "best_heldout")
+    keys = ("_best_state", "_best_obj_state", "best_step", "best_heldout")
     previous = {k: getattr(tr, k, None) for k in keys}
     try:
-        tr._best_state = tr._best_obj_state = tr._best_wilson = None
+        tr._best_state = tr._best_obj_state = None
         tr.best_step, tr.best_heldout = tr.step_i, float("nan")
         tr.save_best(path)
     finally:
@@ -462,8 +462,7 @@ def main(argv=None):
     try:
         tr.set_reciprocal_basis(settings["basis"])
         if ckpt is not None:
-            # not the Wilson surface: every batch solves it, from the Wilson fit of this run's data
-            P.restore_checkpoint(tr, prep, ckpt, names=bundle.split_names, surface=False)
+            P.restore_checkpoint(tr, ckpt)
             tr.updates_before = P.checkpoint_updates(ckpt)
             warn_of_trained_validation(tr, ckpt)
         elif classes is not None:

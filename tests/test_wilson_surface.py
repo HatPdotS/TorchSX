@@ -187,96 +187,45 @@ def test_a_step_solves_the_surface_of_its_state_only(tmp_path):
 
 
 def test_a_merge_has_the_surface_of_its_own_observations(tmp_path):
+    """A merge starts at the Wilson fit to the data, whatever surface the last batch or
+    merge left installed: the surface it solves, and the merge with it, depend on the
+    network and its observations alone, in train's readout as in torchsx.merge."""
     tr = _solving(_trainer(tmp_path))
     try:
         t = tr.targets[0]
-        tr.merge(condition=0)
-        ref = t.wilson_coef.clone()
-        for shift in (2.0, -2.0):                        # whatever surface was installed before
-            t.set_wilson_coef(ref + torch.tensor([shift, 0.0]))
-            tr.merge(condition=0)
-            torch.testing.assert_close(t.wilson_coef, ref, atol=0.02, rtol=0)
+        ref = tr.merge(condition=0)
+        coef = t.wilson_coef.clone()
+        assert t.wilson_fit_iters >= 1
+        for shift in (2.0, -2.0):
+            t.set_wilson_coef(coef + torch.tensor([shift, 0.3]))
+            again = tr.merge(condition=0)
+            assert torch.equal(t.wilson_coef, coef)
+            torch.testing.assert_close(again["F"], ref["F"], rtol=0, atol=0, equal_nan=True)
     finally:
         tr.close()
 
 
-def test_restore_best_brings_back_the_surface_of_the_best_evaluation(tmp_path):
+def test_the_surface_is_no_part_of_a_checkpoint(tmp_path):
+    """Neither the best evaluation's surface nor any other is kept: restore_best brings
+    back the network alone, a checkpoint holds no surface, and one that an earlier
+    version stored is not read."""
+    from torchsx.cli._pipeline import restore_checkpoint
     tr = _solving(_trainer(tmp_path))
     try:
         tr.step(tr.index.rows(_state0(tr)))
         tr.evaluate(tr.heldout_crystals)
-        best = [t.wilson_coef.clone() for t in tr.targets]
         tr.best_heldout = -math.inf                                  # nothing later wins
         for _ in range(2):
             tr.step(tr.index.rows(_state0(tr)))
-        assert not torch.equal(tr.targets[0].wilson_coef, best[0])
+        latest = [t.wilson_coef.clone() for t in tr.targets]
         assert tr.restore_best()
-        for t, c in zip(tr.targets, best):
-            torch.testing.assert_close(t.wilson_coef, c)
+        for t, c in zip(tr.targets, latest):
+            assert torch.equal(t.wilson_coef, c)
         ck = torch.load(tr.save_best(tmp_path / "best.pt"), weights_only=False)
-        for c, saved in zip(best, ck["wilson_surface"]["coef"]):
-            torch.testing.assert_close(saved, c)
-    finally:
-        tr.close()
-
-
-def test_no_basis_no_training_under_the_wilson_prior(tmp_path):
-    tr = _trainer(tmp_path)
-    try:
-        for t in tr.targets:
-            t.wilson_phi = torch.zeros(0, 0)
-        with pytest.raises(RuntimeError):
-            tr.step(tr.index.rows(_state0(tr)))
-    finally:
-        tr.close()
-
-
-def test_a_resumed_training_does_not_take_the_checkpoint_surface(tmp_path):
-    """The surface is solved on every batch, not learned: a training that goes on starts
-    at the Wilson fit to its own data, in the basis its checkpoints record, and a merge
-    at the checkpoint's surface."""
-    from torchsx.cli._pipeline import restore_checkpoint
-    tr = _trainer(tmp_path)
-    try:
-        own, hkl = tr.reciprocal_basis, tr.prep.hkl_valid
-        fit = [t.wilson_coef.clone() for t in tr.targets]
-        # a checkpoint of other reflections, standardised on those, with other coefficients
-        old = ReciprocalBasis.from_hkl(hkl[::3], tr.prep.median_cell, None, degree=4)
-        assert not torch.equal(old.col_mean, own.col_mean)
-        ckpt = {"splits": ["dark", "light"], "state_dict": tr.scale.state_dict(),
-                "wilson_surface": {"basis": old.definition(), "coef": [c + 0.3 for c in fit]}}
-        restore_checkpoint(tr, tr.prep, ckpt, names=["dark", "light"], surface=False)
-        for t, c in zip(tr.targets, fit):
-            assert torch.equal(t.wilson_phi.cpu(), own.phi) and torch.equal(t.wilson_coef, c)
-        # so what the run writes evaluates to the surface it trains with
-        saved = torch.load(tr.save_best(tmp_path / "resumed.pt"), weights_only=False)["wilson_surface"]
-        again = ReciprocalBasis.from_definition(saved["basis"]).evaluate(hkl)
-        for t, kept in zip(tr.targets, saved["coef"]):
-            torch.testing.assert_close((again @ kept).exp().clamp(min=t.floor), t.wilson_sigma.cpu())
-        restore_checkpoint(tr, tr.prep, ckpt, names=["dark", "light"])
-        for t, c in zip(tr.targets, fit):
-            assert torch.equal(t.wilson_phi.cpu(), old.evaluate(hkl)) and torch.equal(t.wilson_coef, c + 0.3)
-    finally:
-        tr.close()
-
-
-def test_merge_takes_each_state_surface_by_name(tmp_path):
-    from torchsx.cli._pipeline import restore_wilson_surface
-    tr = _trainer(tmp_path)
-    try:
-        b = tr.reciprocal_basis
-        coef = [t.wilson_coef.clone() + 0.1 * (k + 1) for k, t in enumerate(tr.targets)]
-        ckpt = {"splits": ["dark", "light"],
-                "wilson_surface": {"basis": b.definition(), "coef": coef}}
-        sub = torch.tensor([5, 1, 33, 20, 8])
-        other = [PosteriorMergeTarget(torch.ones(sub.numel()), prior="wilson") for _ in range(3)]
-        sub_basis = ReciprocalBasis.from_hkl(tr.prep.hkl_valid[sub], tr.prep.median_cell, None, degree=4)
-        for t in other:
-            t.set_basis(sub_basis.phi)            # standardised on the other set
-        fake = SimpleNamespace(targets=other, cfg=SimpleNamespace(posterior_prior="wilson"))
-        restore_wilson_surface(fake, SimpleNamespace(hkl_valid=tr.prep.hkl_valid[sub]), ckpt,
-                               names=["light", "dark", "late"])
-        for t, c in zip(other, (coef[1], coef[0], coef[0])):          # a new state takes state 0's
-            torch.testing.assert_close(t.wilson_sigma, (b.phi[sub] @ c).exp().clamp(min=t.floor))
+        assert "wilson_surface" not in ck
+        ck["wilson_surface"] = {"basis": tr.reciprocal_basis.definition(), "coef": [c + 1.0 for c in latest]}
+        restore_checkpoint(tr, ck)
+        for t, c in zip(tr.targets, latest):
+            assert torch.equal(t.wilson_coef, c)
     finally:
         tr.close()
