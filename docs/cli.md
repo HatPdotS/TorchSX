@@ -41,7 +41,7 @@ torchsx.train --split NAME=PATH --split NAME=PATH --spacegroup SG -o RUN [option
 | `--redundancy N` | 100 | Target observations per reflection in a batch. |
 | `--warmup N` | 25 | Learning-rate warm-up, in updates: the first N of `--steps`, whatever the number of states. |
 | `--lr-schedule` | `constant` | Learning rate after the warm-up: `constant`, or `cosine` decay to zero at the last update. |
-| `--average-last N` | 5 | When the last N updates per state oscillate, validate, checkpoint and merge the mean of the network after each of them; 0 uses the last update alone. |
+| `--average-last N` | 5 | When the last N updates oscillate, validate, checkpoint and merge the mean of the network after each of them; 0 uses the last update alone. |
 | `--miss-frac F` | 0.03 | Initial weight of the miss component, a predicted reflection that recorded no signal; 0 turns it off. |
 | `--prior` | `wilson` | Intensity prior: `wilson`, the only one (see [Intensity prior](#intensity-prior)). |
 | `--tether TERMS` | `gauge` | Directions the likelihood leaves to the model, held at the raw counts; `none` turns it off (see [Sum-of-spots tether](#sum-of-spots-tether)). |
@@ -72,12 +72,13 @@ torchsx.train --split NAME=PATH --split NAME=PATH --spacegroup SG -o RUN [option
    per state.
 4. Every 100 updates and at the end, the validation crystals are scored and
    the checkpoints written: `best.pt` keeps the network at the lowest
-   validation loss, `last.pt` the network at the latest of these points. At a constant learning rate, consecutive
-   updates scatter around the optimum. When the last `--average-last` updates
-   per state do (each gradient points back against the step before it), both
-   checkpoints hold the mean of the network after each of them, so the merge
-   does not inherit that scatter; otherwise they hold the latest update. The
-   validation line in the log says which. Training itself continues from the
+   validation loss, `last.pt` the network at the latest of these points. At a
+   constant learning rate, consecutive updates scatter around the optimum.
+   When the last `--average-last` updates do (each gradient points back
+   against the step before it), both checkpoints hold the mean of the network
+   after each of them, so the merge does not inherit that scatter; otherwise
+   they hold the latest update. The window is in updates of the run, whatever
+   the number of states. The validation line in the log says which. Training itself continues from the
    latest update.
 5. With `best.pt`, all crystals of each state are merged into `merged.mtz`, and
    each half of the crystals into `merged_half1.mtz` and `merged_half2.mtz`.
