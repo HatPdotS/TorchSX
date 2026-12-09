@@ -514,13 +514,19 @@ def _classify(levels: dict[str, Level]) -> type:
     return BaseStream
 
 
+# Metadata that sits in a level's dict and describes the run, not one row of
+# the level: a filter does not cut it and a concatenation takes the first
+# stream's, as it takes the first stream's geometry.
+_RUN_FIELDS = frozenset({("crystal", "panel_names")})
+
+
 def _subset_metadata(
     metadata: StreamMetadata, masks: dict[str, torch.Tensor]
 ) -> StreamMetadata:
     """Subset per-level StreamMetadata entries by the level masks.
 
-    Transitional: kept until per-level metadata is folded into columns. Mirrors
-    the old ``filter._subset_metadata`` length-heuristic.
+    A field is taken to be per-row when its length is the level's; the fields
+    in ``_RUN_FIELDS`` are not, whatever their length.
     """
     if not metadata:
         return StreamMetadata()
@@ -533,7 +539,9 @@ def _subset_metadata(
         n_old = int(mask.shape[0])
         new[top_key] = {}
         for field_name, value in sub.items():
-            if isinstance(value, torch.Tensor) and value.shape[0] == n_old:
+            if (top_key, field_name) in _RUN_FIELDS:
+                new[top_key][field_name] = value
+            elif isinstance(value, torch.Tensor) and value.shape[0] == n_old:
                 new[top_key][field_name] = value[mask]
             elif isinstance(value, list) and len(value) == n_old:
                 keep = mask.nonzero(as_tuple=True)[0].tolist()
@@ -559,7 +567,9 @@ def _merge_metadata(metas: list[StreamMetadata]) -> StreamMetadata:
                 continue
             dst = merged.setdefault(top_key, {})
             for field_name, values in sub.items():
-                if isinstance(values, list):
+                if (top_key, field_name) in _RUN_FIELDS:
+                    dst.setdefault(field_name, list(values))
+                elif isinstance(values, list):
                     bucket = dst.setdefault(field_name, [])
                     bucket.extend(values)
                 elif isinstance(values, torch.Tensor):

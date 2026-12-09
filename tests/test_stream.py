@@ -178,6 +178,21 @@ def test_concat_preserves_data(sample_core):
     assert torch.equal(joined.hkl[:s.n_observations], s.hkl)
 
 
+def test_panel_names_are_not_rows_of_the_crystal_level(sample_core):
+    """The panel list sits in the crystal metadata but is one per run: a filter
+    leaves it whole (here it happens to be as long as the crystal level) and a
+    concatenation does not repeat it."""
+    from torchsx.io._metadata import StreamMetadata
+
+    meta = StreamMetadata()
+    meta["crystal"] = {"panel_names": ["p0", "p1"], "frame_id": ["x", "y"]}
+    stream = SFXStream(sample_core.replace(metadata=meta))
+    cut = stream.filter_crystals(torch.tensor([False, True]))._core.metadata["crystal"]
+    assert cut == {"panel_names": ["p0", "p1"], "frame_id": ["y"]}
+    both = SFXStream.concat([stream, stream])._core.metadata["crystal"]
+    assert both == {"panel_names": ["p0", "p1"], "frame_id": ["x", "y", "x", "y"]}
+
+
 def test_concat_carries_extra_column(sample_core):
     """An arbitrary obs column (shoebox) rides along through concat."""
     n = sample_core.n_observations
