@@ -950,15 +950,27 @@ def trainer_config(settings: dict, **fields):
     ), **fields})
 
 
-def restore_checkpoint(tr, prep, ckpt: dict, names=None, *, own_basis: bool = False) -> None:
+def restore_checkpoint(tr, prep, ckpt: dict, names=None, *, surface: bool = True) -> None:
     """Put a checkpoint's fitted state on a trainer whose stack came from
     ``build_stack(ckpt=ckpt)`` (which restores the objective's scalars and the
-    detector noise): the Wilson surfaces, the prior's modulation, the
-    pseudo-translation classes and the network's weights.  Everything per
-    reflection is formed from the supplied data, as in training.
-    ``own_basis``: see :func:`restore_wilson_surface`."""
-    restore_wilson_surface(tr, prep, ckpt, names=names, own_basis=own_basis)
+    detector noise): the prior's modulation, the pseudo-translation classes and
+    the network's weights.  Everything per reflection is formed from the
+    supplied data, as in training.
+
+    The Wilson surface is not fitted state: every batch and every merge solves
+    it on its own observations, from wherever the last solve left it.  A merge
+    starts its solve at the checkpoint's surface (``surface``, see
+    :func:`restore_wilson_surface`).  A training that goes on passes
+    ``surface=False`` and starts as every training does, at the Wilson fit to
+    its data in its own basis, the one its checkpoints record."""
+    if surface:
+        restore_wilson_surface(tr, prep, ckpt, names=names)
     restore_intensity_modulation(tr, prep, ckpt)
+    if not surface and ckpt.get("intensity_modulation") is not None:
+        # the fit of a new run under its modulation (AmortizedTrainer.set_intensity_modulation)
+        for t in tr.targets:
+            if tr.cfg.posterior_prior == "wilson" and t.has_basis:
+                t.fit_wilson_surface()
     if (ckpt.get("scale") or {}).get("phase_classes"):
         from torchsx.merging.scale.pseudo_translation import PhaseClasses
         tr.set_phase_classes(PhaseClasses.from_definition(ckpt["scale"]["phase_classes"]))
@@ -970,7 +982,7 @@ def restore_checkpoint(tr, prep, ckpt: dict, names=None, *, own_basis: bool = Fa
         raise SystemExit(f"checkpoint does not match this version's model; retrain it.\n{exc}")
 
 
-def restore_wilson_surface(tr, prep, ckpt, names=None, *, own_basis: bool = False) -> None:
+def restore_wilson_surface(tr, prep, ckpt, names=None) -> None:
     """Install the checkpoint's Wilson surfaces on these reflections.
 
     A surface belongs to the network's scale convention, so a merge evaluates
@@ -981,15 +993,6 @@ def restore_wilson_surface(tr, prep, ckpt, names=None, *, own_basis: bool = Fals
     state of the same name (``names`` against the checkpoint's ``splits``), or
     of the same position when the checkpoint and the inputs carry the same
     unnamed states; any other state from the first trained state's surface.
-
-    ``own_basis`` is for a training that goes on.  Its checkpoints record the
-    trainer's basis, built on the reflections at hand, next to the coefficients
-    it solves, so the two have to belong together: the targets keep that basis
-    and take the checkpoint's surface expressed in it.  That is the stored
-    coefficients themselves where the bases are the same (the same reflections),
-    and otherwise the least-squares fit to the stored surface over these
-    reflections, exact while both bases hold the same functions (the same cell
-    and space group).
     """
     if tr.cfg.posterior_prior != "wilson":
         return
@@ -1009,34 +1012,10 @@ def restore_wilson_surface(tr, prep, ckpt, names=None, *, own_basis: bool = Fals
             chosen.append(coefs[0])
     from torchsx.merging.priors.reciprocal_basis import ReciprocalBasis
     phi = ReciprocalBasis.from_definition(surface["basis"]).evaluate(prep.hkl_valid)
-    if own_basis:
-        import torch
-
-        own = tr.reciprocal_basis
-        if not _same_basis(own.definition(), surface["basis"]):
-            mine = own.phi.double().cpu()
-            chosen = [torch.linalg.lstsq(mine, (phi.double() @ c.double().cpu())[:, None]).solution[:, 0]
-                      for c in chosen]
-        for t, c in zip(tr.targets, chosen):
-            t.set_wilson_coef(c.to(t.wilson_coef))
-        return
     for t, c in zip(tr.targets, chosen):
         c = c.to(t.wilson_coef.device)
         t.set_basis(phi.to(t.wilson_coef.device))
         t.set_wilson_coef(c)
-
-
-def _same_basis(a: dict, b: dict) -> bool:
-    """Whether two :meth:`ReciprocalBasis.definition` records evaluate alike."""
-    import torch
-
-    def same(x, y):
-        if isinstance(x, torch.Tensor) or isinstance(y, torch.Tensor):
-            x, y = torch.as_tensor(x, dtype=torch.float64), torch.as_tensor(y, dtype=torch.float64)
-            return x.shape == y.shape and bool(torch.equal(x, y))
-        return x == y
-
-    return a.keys() == b.keys() and all(same(a[k], b[k]) for k in a)
 
 
 def restore_intensity_modulation(tr, prep, ckpt) -> None:

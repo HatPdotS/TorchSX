@@ -462,8 +462,8 @@ def main(argv=None):
     try:
         tr.set_reciprocal_basis(settings["basis"])
         if ckpt is not None:
-            # this run writes checkpoints: its surfaces stay in the basis they record
-            P.restore_checkpoint(tr, prep, ckpt, names=bundle.split_names, own_basis=True)
+            # not the Wilson surface: every batch solves it, from the Wilson fit of this run's data
+            P.restore_checkpoint(tr, prep, ckpt, names=bundle.split_names, surface=False)
             tr.updates_before = P.checkpoint_updates(ckpt)
             warn_of_trained_validation(tr, ckpt)
         elif classes is not None:
