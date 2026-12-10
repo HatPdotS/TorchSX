@@ -97,8 +97,29 @@ def test_patterns_of_no_dataset_train_and_are_not_merged(tmp_path, monkeypatch, 
     out=capsys.readouterr().out
     # the crystals of both states are merged in each, held once
     assert 'merge [dark]: 25 crystals' in out and 'merge [light]: 10 crystals' in out
-    merge_nn.main([str(run/'best.pt'),'x.stream','-o',str(tmp_path/'again.mtz'),'--device','cpu'])
-    assert {p.name for p in tmp_path.glob('*.mtz')}=={n.replace('merged','again') for n in wanted}
+    # torchsx.merge lays its -o directory out as torchsx.train does its run directory
+    merge_nn.main([str(run/'best.pt'),'x.stream','-o',str(tmp_path/'again'),'--device','cpu'])
+    assert {p.name for p in (tmp_path/'again').glob('*.mtz')}==wanted
+    assert set(json.loads((tmp_path/'again'/'merged.metrics.json').read_text()))=={'dark','light'}
+    assert not list(tmp_path.glob('again*.*'))
+
+
+@pytest.mark.parametrize('module,prefix', [(train, ['x.stream']), (merge_nn, ['ck.pt', 'x.stream'])])
+def test_out_is_a_directory_in_both_commands(tmp_path, module, prefix):
+    parse = lambda out: module._build_parser().parse_args(prefix + ['-o', out])
+    for given in (str(tmp_path / 'out'), str(tmp_path / 'out') + '/'):
+        out = parse(given).out
+        assert out == P.OutputDir(tmp_path / 'out')
+        assert out.merged_mtz() == tmp_path / 'out' / 'merged.mtz'
+        assert out.merged_mtz('light', 2) == tmp_path / 'out' / 'merged_light_half2.mtz'
+        assert out.merge_metrics == tmp_path / 'out' / 'merged.metrics.json'
+    # a file name, as -o of torchsx.merge used to take, is refused rather than made a directory
+    with pytest.raises(SystemExit):
+        parse(str(tmp_path / 'merged.mtz'))
+    (tmp_path / 'file').write_text('')
+    with pytest.raises(SystemExit):
+        parse(str(tmp_path / 'file'))
+    assert not (tmp_path / 'merged.mtz').exists()
 
 
 def test_research_options_parse_but_stay_out_of_help():
@@ -199,7 +220,7 @@ def test_defaults_and_old_checkpoint_likelihood(tmp_path):
 def test_checkpoint_prior_wilson_and_removed_flat_prior(tmp_path,saved,requested,expected):
     prep,_,*_=_synthetic(n_hkl=20,n_xtal=40,per=10)
     bundle=P.PrepBundle(prep,{'spacegroup':'P 1'},[],0.125)
-    argv=['model.pt','x.stream','-o',str(tmp_path/'merged.mtz'),'--device','cpu']
+    argv=['model.pt','x.stream','-o',str(tmp_path/'merged'),'--device','cpu']
     if requested is not None:
         argv+=['--prior',requested]
     args=merge_nn._build_parser().parse_args(argv)
@@ -297,16 +318,16 @@ def test_joint_train_and_checkpoint_readout(tmp_path,monkeypatch,merge_friedel):
         exported.append((path,F.detach().cpu().numpy().copy(),F_sd.detach().cpu().numpy().copy(),kwargs['keep']))
         return original(path,hkl,F,F_sd,**kwargs)
     monkeypatch.setattr(P,'write_mtz',capture)
-    merge_nn.main([str(run/'best.pt'),'x.stream','-o',str(tmp_path/'again.mtz'),'--device','cpu'])
-    assert all(r['prior']==prior for r in json.loads((tmp_path/'again.metrics.json').read_text()).values())
-    assert list(json.loads((tmp_path/'again.resources.json').read_text())['phases'])==['prepare','readout']
+    merge_nn.main([str(run/'best.pt'),'x.stream','-o',str(tmp_path/'again'),'--device','cpu'])
+    assert all(r['prior']==prior for r in json.loads((tmp_path/'again'/'merged.metrics.json').read_text()).values())
+    assert list(json.loads((tmp_path/'again'/'merged.resources.json').read_text())['phases'])==['prepare','readout']
     assert len(exported)==6
     import gemmi
     for path,F,sd,keep in exported:
         mtz=gemmi.read_mtz_file(str(path))
         labels = ['F-obs'] if merge_friedel else ['F-obs(+)', 'F-obs(-)']
         assert set(labels) <= set(mtz.column_labels())
-        trained=gemmi.read_mtz_file(str(run/path.name.replace('again','merged')))
+        trained=gemmi.read_mtz_file(str(run/path.name))
         a=np.concatenate([np.asarray(trained.column_with_label(label)) for label in labels])
         b=np.concatenate([np.asarray(mtz.column_with_label(label)) for label in labels])
         np.testing.assert_array_equal(np.isfinite(a), np.isfinite(b))
@@ -337,13 +358,13 @@ def test_separate_merge_exports_new_bins(tmp_path, monkeypatch):
     monkeypatch.setattr(P, 'load_prep', lambda *a, **kw: bundle)
     monkeypatch.setitem(P.DEFAULTS, 'k_coarse', 15)
     monkeypatch.setitem(P.DEFAULTS, 'm_fine', 65)
-    merge_nn.main([str(checkpoint), 'new.stream', '-o', str(tmp_path / 'rebinned.mtz'),
+    merge_nn.main([str(checkpoint), 'new.stream', '-o', str(tmp_path / 'rebinned'),
                    '--device', 'cpu'])
 
-    metrics = json.loads((tmp_path / 'rebinned.metrics.json').read_text())
+    metrics = json.loads((tmp_path / 'rebinned' / 'merged.metrics.json').read_text())
     assert set(metrics) == {'early', 'middle', 'late'}
-    assert {p.name for p in tmp_path.glob('*.mtz')} == {
-        f'rebinned_{name}{half}.mtz'
+    assert {p.name for p in (tmp_path / 'rebinned').glob('*.mtz')} == {
+        f'merged_{name}{half}.mtz'
         for name in names for half in ('', '_half1', '_half2')
     }
 
@@ -430,7 +451,7 @@ def test_resume_continues_from_a_checkpoint(tmp_path,monkeypatch):
     assert any(not torch.equal(last['state_dict'][k],v) for k,v in start['state_dict'].items())
     assert len(list(more.glob('*.mtz')))==6
     # and its checkpoint merges and resumes like any other
-    merge_nn.main([str(more/'last.pt'),'x.stream','-o',str(tmp_path/'m.mtz'),'--device','cpu'])
+    merge_nn.main([str(more/'last.pt'),'x.stream','-o',str(tmp_path/'m'),'--device','cpu'])
     train.main(['x.stream','-o',str(tmp_path/'third'),'--device','cpu','--resume',str(more/'last.pt'),
                 '--steps','1','--no-merge'])
     assert torch.load(tmp_path/'third'/'last.pt',weights_only=False)['updates']==9
@@ -471,10 +492,10 @@ def test_resumed_batches_go_on_where_the_checkpoint_ended():
 
 
 def test_the_store_next_to_a_resumed_checkpoint_is_reused(tmp_path):
-    args=SimpleNamespace(ckpt=None,resume=tmp_path/'old'/'last.pt',out=tmp_path/'new')
+    args=SimpleNamespace(ckpt=None,resume=tmp_path/'old'/'last.pt',out=P.OutputDir(tmp_path/'new'))
     assert P._default_cache(args)==tmp_path/'new'/'prepared'
     (tmp_path/'old'/'prepared').mkdir(parents=True)
     (tmp_path/'old'/'prepared'/'meta.json').write_text('{}')
     assert P._default_cache(args)==tmp_path/'old'/'prepared'
-    assert P._default_cache(SimpleNamespace(resume=None,out=tmp_path/'new'))==tmp_path/'new'/'prepared'
-    assert P._default_cache(SimpleNamespace(ckpt=tmp_path/'run'/'best.pt',out=tmp_path/'o.mtz'))==tmp_path/'run'/'prepared'
+    assert P._default_cache(SimpleNamespace(resume=None,out=P.OutputDir(tmp_path/'new')))==tmp_path/'new'/'prepared'
+    assert P._default_cache(SimpleNamespace(ckpt=tmp_path/'run'/'best.pt',out=P.OutputDir(tmp_path/'o')))==tmp_path/'run'/'prepared'

@@ -217,7 +217,7 @@ def test_build_stack_and_checkpoint_carry_the_offset(tmp_path):
     prep, params, *_ = _synthetic(n_hkl=20, n_xtal=12, per=10)
     bundle = P.PrepBundle(prep, {"d_min": 0.9, "spacegroup": "P 1", "gain": 1.0,
                                  "radii": [7.0, 9.0, 11.0]}, [], C)
-    base = ["ck.pt", "x.sfx", "-o", str(tmp_path / "o.mtz"),
+    base = ["ck.pt", "x.sfx", "-o", str(tmp_path / "o"),
             "--device", "cpu"]
 
     # New training derives the correction from the measurement recipe.

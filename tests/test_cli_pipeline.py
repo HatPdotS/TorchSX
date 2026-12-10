@@ -354,7 +354,7 @@ def test_build_stack_rebuilds_a_checkpoint_geometry(tmp_path):
     bundle = P.PrepBundle(prep, {"d_min": 0.9, "spacegroup": "P 1", "gain": 1.0,
                                  "radii": [7.0, 9.0, 11.0]}, [], 0.1)
     args = _build_parser().parse_args(
-        ["ck.pt", "x.sfx", "-o", str(tmp_path / "o.mtz"), "--device", "cpu"])
+        ["ck.pt", "x.sfx", "-o", str(tmp_path / "o"), "--device", "cpu"])
 
     scale, _obj, tr = _stack(prep, params, tmp_path)
     tr.data_recipe = dict(bundle.recipe)
@@ -706,7 +706,7 @@ def test_checkpoint_round_trip_rebuilds_the_same_model(tmp_path, flags, anchor):
 
     # Merge side: no flags at all, everything comes from the checkpoint.
     margs = merge_parser().parse_args(
-        ["ck.pt", "x.sfx", "-o", str(tmp_path / "o.mtz"), "--device", "cpu"])
+        ["ck.pt", "x.sfx", "-o", str(tmp_path / "o"), "--device", "cpu"])
     p2, q2, rebuilt, o2, S2 = P.build_stack(bundle, margs, ckpt=ck, verbose=False)
     assert S2["wilson_degree"] == 4 and rebuilt.anchor_stat == anchor
     rebuilt.load_state_dict(ck["state_dict"])
@@ -799,7 +799,7 @@ def test_detector_noise_checkpoint_record_wins_over_the_gain_selection(tmp_path)
     tr.data_recipe = dict(bundle.recipe)
     ck = torch.load(tr.save_best(tmp_path / "b.pt"), weights_only=False)
     assert ck["detector_noise"]["config"] == {"n_groups": 1, "terms": "B"}
-    margs = merge_parser().parse_args(["ck.pt", "x.sfx", "-o", str(tmp_path / "o.mtz"), "--device", "cpu"])
+    margs = merge_parser().parse_args(["ck.pt", "x.sfx", "-o", str(tmp_path / "o"), "--device", "cpu"])
     _p, _q, _r, restored, S2 = P.build_stack(_gain_bundle(prep, "input"), margs, ckpt=ck, verbose=False)
     assert S2["detector_noise"] == "checkpoint"
     assert (restored.detector_noise.n_groups, restored.detector_noise.terms) == (1, "B")
