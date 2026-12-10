@@ -390,15 +390,15 @@ def test_a_default_run_holds_the_gauge(tmp_path, monkeypatch):
         return out
 
     monkeypatch.setattr(P, 'build_stack', capture)
-    merge_nn.main([str(run / 'best.pt'), 'x.stream', '-o', str(tmp_path / 'again.mtz'), '--device', 'cpu',
+    merge_nn.main([str(run / 'best.pt'), 'x.stream', '-o', str(tmp_path / 'again'), '--device', 'cpu',
                    '--tether-report'])
     assert built['anchor'] == 'median'
-    again = json.loads((tmp_path / 'again.metrics.json').read_text())
+    again = json.loads((tmp_path / 'again' / 'merged.metrics.json').read_text())
     for name in ('dark', 'light'):
         assert np.isclose(again[name]['tether']['gauge']['rms'], metrics[name]['tether']['gauge']['rms'],
                           rtol=1e-4, atol=1e-7)
-    merge_nn.main([str(run / 'best.pt'), 'x.stream', '-o', str(tmp_path / 'plain.mtz'), '--device', 'cpu'])
-    plain = json.loads((tmp_path / 'plain.metrics.json').read_text())
+    merge_nn.main([str(run / 'best.pt'), 'x.stream', '-o', str(tmp_path / 'plain'), '--device', 'cpu'])
+    plain = json.loads((tmp_path / 'plain' / 'merged.metrics.json').read_text())
     assert set(plain) == {'dark', 'light'} and not any('tether' in rec for rec in plain.values())
 
 
