@@ -123,9 +123,9 @@ def test_end_to_end(tmp_path, monkeypatch):
     steps = [r for r in steps if r.get('phase') == 'train']
     assert all(math.isfinite(r['tether_phase']) for r in steps)
     metrics = json.loads((run / 'merged.metrics.json').read_text())
-    merge_nn.main([str(run / 'best.pt'), 'x.stream', '-o', str(tmp_path / 'again.mtz'), '--device', 'cpu',
+    merge_nn.main([str(run / 'best.pt'), 'x.stream', '-o', str(tmp_path / 'again'), '--device', 'cpu',
                    '--tether-report'])
-    again = json.loads((tmp_path / 'again.metrics.json').read_text())
+    again = json.loads((tmp_path / 'again' / 'merged.metrics.json').read_text())
     for name, rec in metrics.items():
         assert np.isclose(again[name]['tether']['phase']['rms'], rec['tether']['phase']['rms'],
                           rtol=1e-4, atol=1e-7)

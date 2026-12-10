@@ -332,7 +332,7 @@ def test_mixture_round_trips_through_the_checkpoint(tmp_path):
     ck = torch.load(tr.save_best(tmp_path / "mix.pt"), weights_only=False)
     assert ck["scatter"]["n_components"] == 4
     # merge side rebuilds the model from the checkpoint with no flags
-    margs = merge_parser().parse_args(["ck.pt", "x.sfx", "-o", str(tmp_path / "o.mtz"), "--device", "cpu"])
+    margs = merge_parser().parse_args(["ck.pt", "x.sfx", "-o", str(tmp_path / "o"), "--device", "cpu"])
     p2, q2, rebuilt, o2, S2 = P.build_stack(bundle, margs, ckpt=ck, verbose=False)
     assert rebuilt.heads.n_components == 4
     rebuilt.load_state_dict(ck["state_dict"])
