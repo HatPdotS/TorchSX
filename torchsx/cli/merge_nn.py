@@ -18,9 +18,10 @@ from torchsx.merge_stats import r_split
 def _build_parser():
     p = argparse.ArgumentParser(prog="torchsx.merge", description="Export raw posterior full/half MTZs for every supplied state.")
     p.add_argument("ckpt", type=Path, help="checkpoint from torchsx.train")
-    P.add_shared_args(p, out="output MTZ, e.g. merged.mtz; with several states one file per state, "
-                             "merged_STATE.mtz, each with its _half1/_half2 companions; time and GPU "
-                             "memory by phase go to merged.resources.json")
+    P.add_shared_args(p, out="output directory, created if needed, as -o of torchsx.train: it gets "
+                             "merged.mtz, or with several states merged_STATE.mtz, each with its "
+                             "_half1/_half2 companions, merged.metrics.json, and the time and GPU "
+                             "memory by phase in merged.resources.json")
     return p
 
 
@@ -34,6 +35,7 @@ def main(argv: list[str] | None = None) -> None:
     probe = P.ResourceProbe(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     probe.begin("prepare")
     ckpt = P.load_checkpoint(args.ckpt)
+    args.out.create()
     if args.seed is None:
         args.seed = P.checkpoint_seed(ckpt)
     bundle = P.load_prep(args, recipe_defaults=ckpt.get("data") or {})
@@ -41,7 +43,7 @@ def main(argv: list[str] | None = None) -> None:
 
     cfg = P.trainer_config(
         S, max_obs_per_batch=P.READOUT_MAX_OBS, posterior_k_coarse=S["k_coarse"],
-        posterior_m_fine=S["m_fine"], posterior_n_sigma=S["n_sigma"], outdir=str(args.out.parent),
+        posterior_m_fine=S["m_fine"], posterior_n_sigma=S["n_sigma"], outdir=str(args.out.path),
     )
     tr = AmortizedTrainer(prep, scale, obj, params, config=cfg)
     tr.set_reciprocal_basis(S["basis"])
@@ -54,13 +56,12 @@ def main(argv: list[str] | None = None) -> None:
     names = bundle.split_names or [""]
     if tr.n_conditions != max(len(names), 1) and tr.n_conditions > 1:
         names = [str(i) for i in range(tr.n_conditions)]
-    out = args.out
     try:
         probe.begin("readout")
         merge_products(tr, prep, args, names, P.merged_states(names, tr.n_conditions),
                        spacegroup=bundle.spacegroup, merge_friedel=bundle.merge_friedel)
         probe.end()
-        out.with_suffix(".resources.json").write_text(json.dumps(probe.summary(), indent=2) + "\n")
+        args.out.merge_resources.write_text(json.dumps(probe.summary(), indent=2) + "\n")
     finally:
         tr.close()
     print(probe.report(), flush=True)
@@ -131,7 +132,10 @@ def _split_half_stats(a: dict, b: dict, d, *, key: str = "I0", rank=None) -> dic
 
 def merge_products(tr, prep, args, names, wanted, *, spacegroup: str,
                    merge_friedel: bool = True, verbose: bool = True) -> dict:
-    """Write raw posterior amplitudes for each requested split and its halves."""
+    """Write raw posterior amplitudes for each requested split and its halves,
+    and their CC1/2 and R_split, into the output directory ``args.out``
+    (:class:`~torchsx.cli._pipeline.OutputDir`), for torchsx.train and
+    torchsx.merge alike."""
     hkl = prep.hkl_valid.detach().cpu().numpy().astype(int)
     d = prep.d_spacing.detach().cpu().numpy()
     cell = prep.median_cell.detach().cpu().tolist()
@@ -151,16 +155,13 @@ def merge_products(tr, prep, args, names, wanted, *, spacegroup: str,
         if not post["n_crystals"] or not int(post["seen"].sum()):
             print(f"  [{label or 'all'}] nothing written for this split", flush=True)
             continue
-        out = args.out
-        if len(wanted) > 1:
-            out = out.with_name(f"{out.stem}_{label}{out.suffix}")
+        state = None if len(wanted) == 1 else label
         work = P.work_mask(hkl, args, verbose=verbose)
         for half, po in merges.items():
-            stem = out.stem if half == 0 else f"{out.stem}_half{half}"
             F = po["F"].detach().cpu(); F_sd = po["F_sd"].detach().cpu()
             keep = po["seen"].cpu().numpy() & np.isfinite(F.numpy())
             if keep.any():
-                P.write_mtz(out.with_name(f"{stem}{out.suffix}"), hkl, F, F_sd,
+                P.write_mtz(args.out.merged_mtz(state, half), hkl, F, F_sd,
                             cell=cell, spacegroup=spacegroup, work=work, keep=keep,
                             merge_friedel=merge_friedel,
                             verbose=verbose and half == 0)
@@ -183,8 +184,7 @@ def merge_products(tr, prep, args, names, wanted, *, spacegroup: str,
     if verbose and store is not None:
         print(f"read from {store.path} in this run: {store.store.bytes_read / 2**30:.1f} GiB, "
               f"{store.store.wait_s:.0f} s waited", flush=True)
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.with_suffix(".metrics.json").write_text(json.dumps(summary, indent=2) + "\n")
+    args.out.create().merge_metrics.write_text(json.dumps(summary, indent=2) + "\n")
     return summary
 
 

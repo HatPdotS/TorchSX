@@ -53,7 +53,7 @@ torchsx.train --split NAME=PATH --split NAME=PATH --spacegroup SG -o RUN [option
 
 | Option | Default | |
 |---|---|---|
-| `-o`, `--out RUN` | | Run directory. |
+| `-o`, `--out RUN` | | Run directory, created if needed: checkpoints, `run.json`, `training_summary.json`, `metrics.jsonl` and the merge, named as `torchsx.merge` names its own. |
 | `--no-merge` | | Stop after saving the checkpoints, for a separate `torchsx.merge`. |
 | `--tether-report` | off | Report the tether's terms over each state's merged observations in `merged.metrics.json` (see [Sum-of-spots tether](#sum-of-spots-tether)). |
 | `--free-from FILE` | 5 % new | Copy the free set from an `.mtz` (`R-free-flags` or `FreeR_flag`). |
@@ -127,8 +127,8 @@ prepared again.
 ## torchsx.merge
 
 ```bash
-torchsx.merge RUN/best.pt STREAM -o merged.mtz
-torchsx.merge RUN/best.pt --split dark=dark.stream --split light=light.stream -o merged.mtz
+torchsx.merge RUN/best.pt STREAM -o OUT
+torchsx.merge RUN/best.pt --split dark=dark.stream --split light=light.stream -o OUT
 ```
 
 Merges the given streams with a trained network. The checkpoint supplies the
@@ -139,9 +139,12 @@ being merged (see [Intensity prior](#intensity-prior)); `--int-radius`, `--gain`
 data from the same experiment, or other states. Merging the training data
 reproduces the merge written by `torchsx.train`.
 
-With one state the output is `merged.mtz` with its two halves and
-`merged.metrics.json`. With several states each gets its own set:
-`merged_dark.mtz`, `merged_dark_half1.mtz`, and so on.
+`-o` is a directory, as in `torchsx.train`, created if needed, and the merge
+files in it are named as in a run directory. With one state the output is
+`OUT/merged.mtz` with its two halves and `OUT/merged.metrics.json`. With several
+states each gets its own set: `merged_dark.mtz`, `merged_dark_half1.mtz`, and so
+on. Time and GPU memory by phase go to `OUT/merged.resources.json`. A `-o` that
+ends in `.mtz` is refused.
 
 ## States
 
@@ -206,7 +209,7 @@ another split file or another `--unassigned` therefore reuse the store, in
 `torchsx.train` and in `torchsx.merge`:
 
 ```bash
-torchsx.merge joint/best.pt combined.stream --split-file by_delay.split -o by_delay/merged.mtz
+torchsx.merge joint/best.pt combined.stream --split-file by_delay.split -o by_delay/
 ```
 
 This merges the training data into the states of `by_delay.split` without

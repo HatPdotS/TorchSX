@@ -13,6 +13,7 @@ import os
 import pickle
 import time
 from dataclasses import dataclass, field
+from typing import ClassVar
 from pathlib import Path
 
 import numpy as np
@@ -188,7 +189,7 @@ def _default_cache(args) -> Path:
     resume = getattr(args, "resume", None)
     if resume and (resume.parent / "prepared" / "meta.json").is_file():
         return resume.parent / "prepared"
-    return args.out / "prepared"
+    return args.out.prepared
 
 
 def merged_states(names, n_states: int) -> list[int]:
@@ -880,15 +881,89 @@ def add_model_args(p: argparse.ArgumentParser) -> None:
                         "device at once")
 
 
+@dataclass(frozen=True)
+class OutputDir:
+    """The directory ``-o`` names, for ``torchsx.train`` and ``torchsx.merge``
+    alike.  Every file either command writes into it is named here, so the two
+    lay it out the same way: a merge's files have the same names whichever
+    command wrote them.
+
+    ``torchsx.train`` adds the files of a training to its merges: the
+    checkpoints, the data recipe and the training summary.
+    """
+
+    path: Path
+
+    MERGED: ClassVar[str] = "merged"
+
+    @classmethod
+    def parse(cls, value: str) -> "OutputDir":
+        """``-o``: a directory, created when the command starts.  A name ending
+        in ``.mtz`` is refused: it was meant as a file and would become a
+        directory."""
+        path = Path(value)
+        if path.suffix.lower() == ".mtz":
+            raise argparse.ArgumentTypeError(
+                f"{value} names a file; -o is the directory the merged MTZs are written into "
+                f"({cls.MERGED}.mtz, {cls.MERGED}_half1.mtz, ...): give -o {path.with_suffix('')}/")
+        if path.exists() and not path.is_dir():
+            raise argparse.ArgumentTypeError(f"{value} exists and is not a directory")
+        return cls(path)
+
+    def create(self) -> "OutputDir":
+        self.path.mkdir(parents=True, exist_ok=True)
+        return self
+
+    def __str__(self) -> str:
+        return str(self.path)
+
+    # ── a merge: torchsx.merge, and torchsx.train after its training
+
+    def merged_mtz(self, state: str | None = None, half: int = 0) -> Path:
+        """``merged.mtz`` of all states merged as one, ``merged_STATE.mtz`` of
+        one of several; ``half`` 1 or 2 adds ``_half1``/``_half2``."""
+        stem = self.MERGED if state is None else f"{self.MERGED}_{state}"
+        return self.path / (f"{stem}.mtz" if not half else f"{stem}_half{half}.mtz")
+
+    @property
+    def merge_metrics(self) -> Path:
+        """CC1/2 and R_split between the halves, per state."""
+        return self.path / f"{self.MERGED}.metrics.json"
+
+    @property
+    def merge_resources(self) -> Path:
+        """Time and GPU memory by phase of ``torchsx.merge``."""
+        return self.path / f"{self.MERGED}.resources.json"
+
+    # ── a training
+
+    def checkpoint(self, which: str = "best") -> Path:
+        """``best.pt`` (best validation) or ``last.pt`` (latest update)."""
+        return self.path / f"{which}.pt"
+
+    @property
+    def recipe(self) -> Path:
+        return self.path / "run.json"
+
+    @property
+    def training_summary(self) -> Path:
+        return self.path / "training_summary.json"
+
+    @property
+    def prepared(self) -> Path:
+        """The prepared store of a training without ``--cache``."""
+        return self.path / "prepared"
+
+
 def add_shared_args(p: argparse.ArgumentParser, *, out: str) -> None:
     """Every option ``torchsx.train`` and ``torchsx.merge`` both take, defined
     once so the two cannot drift apart: inputs and measurement, device and
-    prior, the free set and the seed, and ``-o`` with the command's own ``out``
-    help."""
+    prior, the free set and the seed, and ``-o``, the output directory of both
+    (:class:`OutputDir`), with the command's own ``out`` help."""
     add_data_args(p)
     add_model_args(p)
     add_free_args(p)
-    p.add_argument("-o", "--out", type=Path, required=True, help=out)
+    p.add_argument("-o", "--out", type=OutputDir.parse, required=True, metavar="DIR", help=out)
 
 
 # ── checkpoints ────────────────────────────────────────────────────────
