@@ -111,6 +111,9 @@ def test_terms_give_A_plus_B_S():
     torch.testing.assert_close(V[:2], rec[:2, 0] + rec[:2, 1] * S[:2])
     # no record: the plain model with the factor the run would have used
     torch.testing.assert_close(V[2], S[2] + bg[2] * 1.25)
+    # a recorded A that vanishes is raised to the smallest variance a fit may take
+    tiny = ProbixiNoise().obs_terms(Meta(None, None, bg[:1], torch.tensor([[1e-9, 1.0]])))
+    torch.testing.assert_close(noise_variance(bg[:1], 0.0, tiny), torch.tensor([ProbixiNoise.A_MIN]))
 
 
 def test_plain_terms_reproduce_the_plain_model():
@@ -177,6 +180,27 @@ def _args(db_path, out, *flags):
             *flags,
         ]
     )
+
+
+def test_auto_gain_takes_the_gain_of_a_probixi_database_as_it_is(db_path, tmp_path, monkeypatch):
+    from torchsx.cli import _pipeline as P
+    from torchsx.merging.hkl.noise import PoissonNoiseModel
+
+    def calibrated(*a, **k):
+        raise AssertionError("a gain calibration ran on a probixi database")
+
+    monkeypatch.setattr(PoissonNoiseModel, "calibrate_sigma2_of_bg", calibrated)
+    monkeypatch.setattr(PoissonNoiseModel, "calibrate_gain_truncnorm", calibrated)
+    args = _args(db_path, tmp_path / "run")
+    args.gain = "auto"
+    selection = P.load_prep(args, verbose=False).recipe["measurement"]["gain_selection"]
+    assert selection["mode"] == "auto" and selection["selected_gain"] == pytest.approx(GAIN)
+    assert "probixi" in selection["reason"]
+    # calibrate still calibrates
+    args = _args(db_path, tmp_path / "forced")
+    args.gain = "calibrate"
+    with pytest.raises(AssertionError, match="gain calibration ran"):
+        P.load_prep(args, verbose=False)
 
 
 def test_store_carries_the_law_in_photons(db_path, tmp_path):

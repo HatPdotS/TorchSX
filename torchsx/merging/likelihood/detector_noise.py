@@ -135,10 +135,14 @@ class ProbixiNoise(nn.Module):
 
     A row without a usable record (``A`` or ``B`` not positive, or not finite) takes
     the plain model, ``V = lam + fallback_bvf * bg`` (the variance factor the run
-    would otherwise have used).
+    would otherwise have used).  A recorded ``A`` below :attr:`A_MIN` is raised to it.
     """
 
     kind = "probixi"
+    #: smallest ``A`` (photons^2): the lower bound of a fitted :class:`DetectorNoise`.
+    #: Below it the variance at zero signal vanishes, and with it the scale of the
+    #: likelihood (a disk with one unmasked pixel on a dark frame records 1e-8)
+    A_MIN = BOUNDS["A"][0]
 
     def __init__(self, fallback_bvf: float = 0.0) -> None:
         super().__init__()
@@ -160,7 +164,7 @@ class ProbixiNoise(nn.Module):
         A, B = rec[:, 0], rec[:, 1]
         ok = torch.isfinite(A) & (A > 0) & torch.isfinite(B) & (B > 0)
         lam0 = bg.clamp(min=1e-6)
-        A = torch.where(ok, A, lam0 + self.fallback_bvf * bg.clamp(min=0.0))
+        A = torch.where(ok, A.clamp(min=self.A_MIN), lam0 + self.fallback_bvf * bg.clamp(min=0.0))
         B = torch.where(ok, B, torch.ones_like(B))
         return SourceTerms((A - B * bg, B))
 

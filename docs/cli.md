@@ -251,7 +251,7 @@ misstates the counting noise. `--gain` takes:
 
 | Value | |
 |---|---|
-| `auto` | Estimate the gain from the data and compare it with the gain in the stream. Keep the stream's gain unless the two differ by more than 50 %. |
+| `auto` | Estimate the gain from the data and compare it with the gain in the stream. Keep the stream's gain unless the two differ by more than 50 %. For a probixi database, use its gain without an estimate. |
 | `trust_input` | Use the stream's gain. |
 | `calibrate` | Use the estimate; fail if there is none. |
 | a number | Use this gain in ADU per photon. |
@@ -261,6 +261,11 @@ intensities, whose spread is set by the counting noise. It is biased, hence
 the 50 % tolerance. `auto` uses the stream's gain when no estimate is possible and the
 estimate when the stream has no gain. The selected gain and the reason for it
 are printed and recorded in `run.json`.
+
+A probixi database records the gain probixi measured on the pixels, and its
+error model is checked against the run's own spot-free boxes, so `auto` takes
+that gain as it is. The estimate assumes CrystFEL's small peak mask and is
+biased on probixi's wider disks. `calibrate` still forces it.
 
 Integration radii come from `--int-radius`, else the checkpoint, else the
 indexamajig command recorded in the stream. Omitted indexamajig options take

@@ -455,13 +455,19 @@ def resolve_gain(core, spec, resolved_measurement, config: MergeConfig,
     from torchsx.measurement import gain_from_measurement, legacy_stream_gain, parse_gain
 
     gain_cfg = parse_gain(resolved_measurement.gain if resolved_measurement else config.gain)
+    # probixi measures its gain on the pixels and checks its variance on the run's
+    # spot-free boxes: auto takes it as it is.  The calibrations below are for
+    # sources whose gain is only declared; on probixi's wider disks they are biased.
+    own_gain = (gain_cfg == "auto" and spec is not None and spec.producer == "probixi"
+                and bool(spec.gain_declarations))
     if isinstance(gain_cfg, (int, float)):
         gain = float(gain_cfg)
         gain_src = dict(resolved_measurement.provenance)["gain"] if resolved_measurement else "explicit"
-    elif gain_cfg == "trust_input":
+    elif gain_cfg == "trust_input" or own_gain:
         mean_eV = float(core.beam_energy.float().mean().item())
         gain = gain_from_measurement(spec, mean_eV) if spec is not None else legacy_stream_gain(core)
-        gain_src = "source measurement declaration" if spec is not None else "legacy geometry (unverified)"
+        gain_src = ("probixi's measured gain (auto: not calibrated)" if own_gain else
+                    "source measurement declaration" if spec is not None else "legacy geometry (unverified)")
     elif gain_cfg in ("auto", "calibrate"):
         import math
         tolerance = float(config.gain_tolerance)
@@ -519,7 +525,7 @@ def resolve_gain(core, spec, resolved_measurement, config: MergeConfig,
         raise ValueError(f"Unknown config.gain: {gain_cfg!r}")
     print(f"  gain = {gain:.4g} ADU/photon  [{gain_src}]", flush=True)
     poisson_noise.gain = gain
-    if gain_cfg not in ("auto", "calibrate"):
+    if own_gain or gain_cfg not in ("auto", "calibrate"):
         poisson_noise.gain_selection = dict(mode=gain_cfg, selected_gain=gain, reason=gain_src)
     return gain
 
