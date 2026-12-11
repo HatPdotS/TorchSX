@@ -144,7 +144,14 @@ class SplitLogGrid(Quadrature):
         self.dense_points, self.dense_sigma = int(dense_points), float(dense_sigma)
         self._cache_key: tuple | None = None
         self._cache_val: dict | None = None
+        self._cache_ref: tuple | None = None
         self._last_bvf = 0.0
+
+    def clear_cache(self) -> None:
+        """Drop the cached per-observation grid tensors and release their input pins."""
+        self._cache_key = None
+        self._cache_val = None
+        self._cache_ref = None
 
     # ── grid geometry: a function of the data only ────────────────────
 

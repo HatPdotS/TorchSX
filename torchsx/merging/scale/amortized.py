@@ -158,7 +158,7 @@ class AmortizedScale(nn.Module):
         """The :class:`ScalePrediction` fields the heads fill."""
         return ["log_K", "log_w", "log_e_s", "mix"]
 
-    def predict(self, meta: ObsInfo) -> ScalePrediction:
+    def predict(self, meta: ObsInfo, *, anchor: bool = True) -> ScalePrediction:
         """One forward pass: the fold transformer and the heads, one packed block at a time.
 
         The encoder packs the batch's crystals into blocks once
@@ -223,7 +223,7 @@ class AmortizedScale(nn.Module):
             rows = [r.requires_grad_() for r in rows]
             self._deferred = (run, meta, blocks, rows)
         pred = ScalePrediction(**dict(zip(self._prediction_names(), rows)))
-        return self._anchor(pred, meta)
+        return self._anchor(pred, meta) if anchor else pred
 
     def encoder_backward(self) -> None:
         """The encoder's share of a deferred backward pass (:meth:`predict`):
