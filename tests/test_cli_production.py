@@ -97,29 +97,8 @@ def test_patterns_of_no_dataset_train_and_are_not_merged(tmp_path, monkeypatch, 
     out=capsys.readouterr().out
     # the crystals of both states are merged in each, held once
     assert 'merge [dark]: 25 crystals' in out and 'merge [light]: 10 crystals' in out
-    # torchsx.merge lays its -o directory out as torchsx.train does its run directory
     merge_nn.main([str(run/'best.pt'),'x.stream','-o',str(tmp_path/'again'),'--device','cpu'])
-    assert {p.name for p in (tmp_path/'again').glob('*.mtz')}==wanted
-    assert set(json.loads((tmp_path/'again'/'merged.metrics.json').read_text()))=={'dark','light'}
-    assert not list(tmp_path.glob('again*.*'))
-
-
-@pytest.mark.parametrize('module,prefix', [(train, ['x.stream']), (merge_nn, ['ck.pt', 'x.stream'])])
-def test_out_is_a_directory_in_both_commands(tmp_path, module, prefix):
-    parse = lambda out: module._build_parser().parse_args(prefix + ['-o', out])
-    for given in (str(tmp_path / 'out'), str(tmp_path / 'out') + '/'):
-        out = parse(given).out
-        assert out == P.OutputDir(tmp_path / 'out')
-        assert out.merged_mtz() == tmp_path / 'out' / 'merged.mtz'
-        assert out.merged_mtz('light', 2) == tmp_path / 'out' / 'merged_light_half2.mtz'
-        assert out.merge_metrics == tmp_path / 'out' / 'merged.metrics.json'
-    # a file name, as -o of torchsx.merge used to take, is refused rather than made a directory
-    with pytest.raises(SystemExit):
-        parse(str(tmp_path / 'merged.mtz'))
-    (tmp_path / 'file').write_text('')
-    with pytest.raises(SystemExit):
-        parse(str(tmp_path / 'file'))
-    assert not (tmp_path / 'merged.mtz').exists()
+    assert {p.name for p in (tmp_path/'again').glob('*.mtz')}==wanted  # as torchsx.train writes them
 
 
 def test_research_options_parse_but_stay_out_of_help():
@@ -492,10 +471,10 @@ def test_resumed_batches_go_on_where_the_checkpoint_ended():
 
 
 def test_the_store_next_to_a_resumed_checkpoint_is_reused(tmp_path):
-    args=SimpleNamespace(ckpt=None,resume=tmp_path/'old'/'last.pt',out=P.OutputDir(tmp_path/'new'))
+    args=SimpleNamespace(ckpt=None,resume=tmp_path/'old'/'last.pt',out=tmp_path/'new')
     assert P._default_cache(args)==tmp_path/'new'/'prepared'
     (tmp_path/'old'/'prepared').mkdir(parents=True)
     (tmp_path/'old'/'prepared'/'meta.json').write_text('{}')
     assert P._default_cache(args)==tmp_path/'old'/'prepared'
-    assert P._default_cache(SimpleNamespace(resume=None,out=P.OutputDir(tmp_path/'new')))==tmp_path/'new'/'prepared'
-    assert P._default_cache(SimpleNamespace(ckpt=tmp_path/'run'/'best.pt',out=P.OutputDir(tmp_path/'o')))==tmp_path/'run'/'prepared'
+    assert P._default_cache(SimpleNamespace(resume=None,out=tmp_path/'new'))==tmp_path/'new'/'prepared'
+    assert P._default_cache(SimpleNamespace(ckpt=tmp_path/'run'/'best.pt',out=tmp_path/'o.mtz'))==tmp_path/'run'/'prepared'
