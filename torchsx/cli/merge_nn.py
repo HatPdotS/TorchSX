@@ -163,7 +163,7 @@ def merge_products(tr, prep, args, names, wanted, *, spacegroup: str,
             if keep.any():
                 P.write_mtz(args.out.merged_mtz(state, half), hkl, F, F_sd,
                             cell=cell, spacegroup=spacegroup, work=work, keep=keep,
-                            merge_friedel=merge_friedel,
+                            merge_friedel=merge_friedel, n_meas=po["n_meas"].cpu().numpy(),
                             verbose=verbose and half == 0)
         rec = {"split": label, "products": ["posterior"], "prior": post["prior"]}
         tether = post.get("tether")

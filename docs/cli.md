@@ -21,7 +21,7 @@ torchsx.train --split NAME=PATH --split NAME=PATH --spacegroup SG -o RUN [option
 | `--unassigned` | `train` | Patterns `--split-file` assigns to no state: `train` on them without merging them, `drop` them from both, or refuse the input with `error`. |
 | `--spacegroup SG` | | Space group, e.g. `'P 63'`. Required for `.stream` input. |
 | `--dmin`, `--dmax` | all | High- and low-resolution cut in Å. |
-| `--merge-friedel` / `--no-merge-friedel` | merge | Keep Friedel mates apart with `--no-merge-friedel`; the MTZs then carry (+) and (−) columns. |
+| `--no-merge-friedel` | merge | Keep Friedel mates apart; the MTZs then carry (+) and (−) columns. |
 
 ### Measurement
 
@@ -135,7 +135,7 @@ Merges the given streams with a trained network. The checkpoint supplies the
 network, the measurement settings (radii, gain, detector noise) and the seed
 for the halves; each state's Wilson surface is solved on the observations
 being merged (see [Intensity prior](#intensity-prior)); `--int-radius`, `--gain` and
-`--merge-friedel` override them. `--tether-report` adds the tether's report. The streams can be the training data, more
+`--no-merge-friedel` override them. `--tether-report` adds the tether's report. The streams can be the training data, more
 data from the same experiment, or other states. Merging the training data
 reproduces the merge written by `torchsx.train`.
 

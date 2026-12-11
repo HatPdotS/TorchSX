@@ -157,10 +157,19 @@ def file_format(path) -> str:
     raise ValueError(f'{path}: unknown reflection format; expected .mtz, CrystFEL .hkl or mmCIF')
 
 
-def _mtz_counts(dataset):
-    """A per-reflection count column of a reciprocalspaceship dataset, matched by label."""
+def _mtz_counts(dataset, path):
+    """A per-reflection count column of a reciprocalspaceship dataset, matched by label.
+
+    Where the file keeps Friedel mates apart, the reader has averaged ``label(+)``
+    and ``label(-)``; the count of the merged reflection is their sum.
+    """
     for col in dataset.columns:
         if str(col).upper() in COUNT_LABELS:
+            import reciprocalspaceship as rs
+            raw = rs.read_mtz(str(path))
+            if f'{col}(+)' in raw.columns and f'{col}(-)' in raw.columns:
+                mates = raw[[f'{col}(+)', f'{col}(-)']].astype('float64').sum(axis=1)
+                return mates.reindex(dataset.index).to_numpy(dtype=np.float64)
             return np.asarray(dataset[col].to_numpy(), dtype=np.float64)
     return None
 
@@ -172,7 +181,7 @@ def _read(path, cell, spacegroup, labels):
         from torchref.io.mtz import MTZReader
         reader = MTZReader(column_names=labels or None, anomalous=False).read(str(path))
         data, cell_, sg = reader()
-        return data, cell_, sg, _mtz_counts(reader.mtz_data)
+        return data, cell_, sg, _mtz_counts(reader.mtz_data, path)
     if fmt == 'cif':
         from torchref.io.cif_readers import ReflectionCIFReader
         data, cell_, sg = ReflectionCIFReader(str(path), anomalous=False)()
