@@ -29,7 +29,7 @@ torchsx.train --split NAME=PATH --split NAME=PATH --spacegroup SG -o RUN [option
 |---|---|---|
 | `--int-radius R_PEAK,R_GAP,R_BG` | from the stream | The integration radii in pixels, as given to indexamajig. |
 | `--gain` | `auto` | Detector gain in ADU per photon (see [Gain](#gain)). |
-| `--detector-noise` | `off` | Learned detector variance A + B (λ + σ<sub>b</sub>²): `auto` fits one global B when the gain was calibrated, `panel` fits it per detector panel. |
+| `--detector-noise` | `off` | Learned detector variance A + B (λ + σ<sub>b</sub>²): `auto` fits one global B when the gain was calibrated, `panel` fits it per detector panel. `probixi` takes the variance A + B S of each observation from a probixi database (`err_a`, `err_b`), fixed, with its modelled background. |
 | `--noise-terms` | `AB` | With `--detector-noise panel`: which of A and B are fitted. B alone is a per-panel gain correction. |
 
 ### Training
@@ -251,7 +251,7 @@ misstates the counting noise. `--gain` takes:
 
 | Value | |
 |---|---|
-| `auto` | Estimate the gain from the data and compare it with the gain in the stream. Keep the stream's gain unless the two differ by more than 50 %. |
+| `auto` | Estimate the gain from the data and compare it with the gain in the stream. Keep the stream's gain unless the two differ by more than 50 %. For a probixi database, use its gain without an estimate. |
 | `trust_input` | Use the stream's gain. |
 | `calibrate` | Use the estimate; fail if there is none. |
 | a number | Use this gain in ADU per photon. |
@@ -261,6 +261,11 @@ intensities, whose spread is set by the counting noise. It is biased, hence
 the 50 % tolerance. `auto` uses the stream's gain when no estimate is possible and the
 estimate when the stream has no gain. The selected gain and the reason for it
 are printed and recorded in `run.json`.
+
+A probixi database records the gain probixi measured on the pixels, and its
+error model is checked against the run's own spot-free boxes, so `auto` takes
+that gain as it is. The estimate assumes CrystFEL's small peak mask and is
+biased on probixi's wider disks. `calibrate` still forces it.
 
 Integration radii come from `--int-radius`, else the checkpoint, else the
 indexamajig command recorded in the stream. Omitted indexamajig options take

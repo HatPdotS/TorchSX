@@ -71,6 +71,9 @@ class ObsInfo:
     beam_energy: Tensor | None = None    # (n,) per-image photon energy (eV)
     crystal_res: Tensor | None = None    # (n,) per-crystal diffraction limit
     n_pix: Tensor | None = None          # (n,) pixels summed in the disk (recorded, else nominal)
+    #: ``(n, 2)`` the source's variance law of ``I_obs``, ``Var = A + B S`` in
+    #: photons (rows of 0: none recorded); on-disk stores only
+    obs_noise: Tensor | None = None
     #: Per-CRYSTAL metadata, ``(n_crystals, len(CRYSTAL_FEAT_COLUMNS))``, indexed
     #: by ``crystal_id`` -- the full table is kept under slice/gather, like
     #: ``delay_bin_idx``.  Consumed by the crystal-level input head of the scale
@@ -103,6 +106,7 @@ class ObsInfo:
             sigma=None if self.sigma is None else self.sigma[s:e],
             crystal_res=None if self.crystal_res is None else self.crystal_res[s:e],
             n_pix=None if self.n_pix is None else self.n_pix[s:e],
+            obs_noise=None if self.obs_noise is None else self.obs_noise[s:e],
             beam_energy=None if self.beam_energy is None else self.beam_energy[s:e],
             q_dir=None if self.q_dir is None else self.q_dir[s:e],
             crystal_feat=self.crystal_feat,              # per-crystal — full table kept
@@ -143,6 +147,7 @@ class ObsInfo:
             beam_energy=_g(self.beam_energy),
             crystal_res=_g(self.crystal_res),
             n_pix=_g(self.n_pix),
+            obs_noise=_g(self.obs_noise),
             crystal_feat=self.crystal_feat,
             obs_id=self.obs_id[idx],
             delay_bin_idx=self.delay_bin_idx,
@@ -170,6 +175,7 @@ class ObsInfo:
             beam_energy=_m(self.beam_energy),
             crystal_res=_m(self.crystal_res),
             n_pix=_m(self.n_pix),
+            obs_noise=_m(self.obs_noise),
             crystal_feat=_m(self.crystal_feat),
             obs_id=_m(self.obs_id),
             delay_bin_idx=_m(self.delay_bin_idx),
@@ -449,13 +455,19 @@ def resolve_gain(core, spec, resolved_measurement, config: MergeConfig,
     from torchsx.measurement import gain_from_measurement, legacy_stream_gain, parse_gain
 
     gain_cfg = parse_gain(resolved_measurement.gain if resolved_measurement else config.gain)
+    # probixi measures its gain on the pixels and checks its variance on the run's
+    # spot-free boxes: auto takes it as it is.  The calibrations below are for
+    # sources whose gain is only declared; on probixi's wider disks they are biased.
+    own_gain = (gain_cfg == "auto" and spec is not None and spec.producer == "probixi"
+                and bool(spec.gain_declarations))
     if isinstance(gain_cfg, (int, float)):
         gain = float(gain_cfg)
         gain_src = dict(resolved_measurement.provenance)["gain"] if resolved_measurement else "explicit"
-    elif gain_cfg == "trust_input":
+    elif gain_cfg == "trust_input" or own_gain:
         mean_eV = float(core.beam_energy.float().mean().item())
         gain = gain_from_measurement(spec, mean_eV) if spec is not None else legacy_stream_gain(core)
-        gain_src = "source measurement declaration" if spec is not None else "legacy geometry (unverified)"
+        gain_src = ("probixi's measured gain (auto: not calibrated)" if own_gain else
+                    "source measurement declaration" if spec is not None else "legacy geometry (unverified)")
     elif gain_cfg in ("auto", "calibrate"):
         import math
         tolerance = float(config.gain_tolerance)
@@ -513,7 +525,7 @@ def resolve_gain(core, spec, resolved_measurement, config: MergeConfig,
         raise ValueError(f"Unknown config.gain: {gain_cfg!r}")
     print(f"  gain = {gain:.4g} ADU/photon  [{gain_src}]", flush=True)
     poisson_noise.gain = gain
-    if gain_cfg not in ("auto", "calibrate"):
+    if own_gain or gain_cfg not in ("auto", "calibrate"):
         poisson_noise.gain_selection = dict(mode=gain_cfg, selected_gain=gain, reason=gain_src)
     return gain
 

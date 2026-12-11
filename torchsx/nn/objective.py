@@ -94,13 +94,16 @@ class MarginalNLL(nn.Module):
             self.outlier_logit = nn.Parameter(torch.tensor(math.log(outlier_frac / (1.0 - outlier_frac))))
         #: Learned detector noise (:class:`~torchsx.merging.likelihood.detector_noise.DetectorNoise`):
         #: the counting variance becomes ``A + B (lam + sig_b2)`` per panel,
-        #: fitted with the network.  ``None`` is the plain detection model.
+        #: fitted with the network, or ``A + B S`` per observation as the source
+        #: recorded it (:class:`~torchsx.merging.likelihood.detector_noise.ProbixiNoise`).
+        #: ``None`` is the plain detection model.
         #: The outlier Cauchy keeps the noise-free detector SD as its scale.
         self.detector_noise = detector_noise
         self._noise_cache: tuple | None = None
 
     def noise_terms(self, meta) -> tuple[Tensor, Tensor] | None:
-        """``(A, B)`` per observation of ``meta`` (gathered by panel), or ``None``.
+        """``(A, B)`` per observation of ``meta`` (gathered by panel), ``(A', B)`` for the
+        source's own variance, or ``None``.
 
         Cached on the batch object (held, so its id cannot be reused), the grad
         mode and the parameters' versions: the locate scans and outer nodes of one
@@ -110,15 +113,15 @@ class MarginalNLL(nn.Module):
         dn = self.detector_noise
         if dn is None:
             return None
-        versions = tuple(getattr(dn, f"log_{t}")._version for t in "AB")
+        if getattr(dn, "kind", None) == "probixi" and float(getattr(self.likelihood, "bg_var_factor", 0.0) or 0.0):
+            # A' = A - B bg assumes sig_b2 = 0: A already holds the background estimate's variance
+            raise ValueError("probixi detector noise needs a likelihood without bg_var_factor")
+        versions = tuple(p._version for p in dn.parameters())
         c = self._noise_cache
         if (c is not None and c[0] is meta and c[1] == torch.is_grad_enabled()
                 and c[2] == versions):
             return c[3]
-        group = getattr(meta, "panel_id", None)
-        if group is not None and dn.n_groups == 1:
-            group = None
-        terms = dn.terms_obs(group, meta.hkl_idx.numel(), meta.hkl_idx.device)
+        terms = dn.obs_terms(meta)
         self._noise_cache = (meta, torch.is_grad_enabled(), versions, terms)
         return terms
 

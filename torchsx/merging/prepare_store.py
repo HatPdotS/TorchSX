@@ -46,11 +46,13 @@ from torchsx.merging.store import FRAMES_FILE, RECORD, RECORD_WIDTH, PreparedSto
 
 #: One parsed observation before preparation, less its canonical Miller index
 #: (kept in a file of its own, the one column the resolution cut reads).
-#: ``observed`` is the measured index; unrecorded ``n_pix`` is 0, ``bg_model*`` NaN.  44 bytes.
+#: ``observed`` is the measured index; unrecorded ``n_pix`` is 0, ``bg_model*`` and
+#: ``err_*`` (the source's variance law, ADU) NaN.  52 bytes.
 RAW = np.dtype([
     ("I", "<f4"), ("sigma", "<f4"), ("background", "<f4"), ("peak", "<f4"),
     ("fs", "<f4"), ("ss", "<f4"), ("observed", "<i2", (3,)), ("panel_id", "<i2"),
     ("n_pix", "<f4"), ("bg_model", "<f4"), ("bg_model_var", "<f4"),
+    ("err_a", "<f4"), ("err_b", "<f4"),
 ])
 HKL_BYTES = 6
 
@@ -253,6 +255,8 @@ class StoreBuilder:
         self.background = background
         #: Var[bg]/bg of a modelled background, set by finish
         self.bg_var_factor: float | None = None
+        #: prepared observations with a usable variance law of the source (err_a, err_b)
+        self.n_obs_noise = 0
         self.n_workers = max(1, int(n_workers))
         self.block_obs = int(BLOCK_OBS if block_obs is None else block_obs)
         self.verbose = verbose
@@ -359,7 +363,8 @@ class StoreBuilder:
             tail[:, 3] = core.panel_id
             n_pix = core.levels["obs"].get("n_pixels")
             raw[:, 8] = 0.0 if n_pix is None else n_pix.float()
-            for j, f in enumerate(("background_model", "background_model_var"), start=9):
+            for j, f in enumerate(("background_model", "background_model_var",
+                                   "err_a", "err_b"), start=9):
                 v = core.levels["obs"].get(f)
                 raw[:, j] = float("nan") if v is None else v.float()
             self.clock.lap("extract")
@@ -678,6 +683,7 @@ class StoreBuilder:
         obs_counts = torch.zeros(n_valid, dtype=torch.int64)
         n_panels = 0
         var_sum = model_sum = 0.0
+        n_obs_noise = 0
         for a, sel, inp, hkl, raw in self._logical_blocks():
             rows, local, h = self._prepared_rows(inp, sel, hkl, raw, n_valid)
             self.clock.lap("select + order")
@@ -717,6 +723,11 @@ class StoreBuilder:
             rec[:, 9] = off
             rec[:, 10:13] = unit_rows(q)
             rec[:, 13] = n_pix
+            # the source's variance law in photons: A / g^2, B / g (0 where none)
+            for j, (f, unit) in enumerate((("err_a", gain**2), ("err_b", gain)), start=14):
+                v = _field(raw, f)[rows] / unit
+                rec[:, j] = torch.where(torch.isfinite(v), v, torch.zeros_like(v))
+            n_obs_noise += int(((rec[:, 14] > 0) & (rec[:, 15] > 0)).sum())
             self.clock.lap("records")
             writer.write(rec.numpy().view(RECORD).reshape(-1))
             self.clock.lap("write store")
@@ -732,6 +743,7 @@ class StoreBuilder:
             raise RuntimeError(f"wrote {writer.n_obs} observations, counted {n_obs_total}")
         if model_sum > 0:
             self.bg_var_factor = var_sum / (gain * model_sum)  # Var[bg]/bg in photons
+        self.n_obs_noise = n_obs_noise
 
         offsets = torch.zeros(n_crystals + 1, dtype=torch.int64)
         offsets[1:] = crystal_counts.cumsum(0)
