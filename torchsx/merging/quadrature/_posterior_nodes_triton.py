@@ -163,8 +163,10 @@ if HAVE_TRITON:
                     dev = dev * iphi + 0.5 * tl.log(iphi)
                 log_lik = dev + peak[:, None]
                 eps = x[:, None, :] - center[:, :, None]
-                ia = tl.where(eps > 0, inv_ah[:, :, None], inv_a[:, :, None])
-                z2 = (eps * ia) * (eps * ia)
+                pos_eps = eps > 0
+                ia = tl.where(pos_eps, inv_ah[:, :, None], inv_a[:, :, None])
+                z = eps * ia
+                z2 = z * z
                 log_int = tl.where(k[:, None, :] < NI,
                                    log_lik[:, None, :] + norm[:, :, None] - z2, -float("inf"))
                 new_mx = tl.maximum(mx, tl.max(log_int, axis=2))
@@ -172,9 +174,10 @@ if HAVE_TRITON:
                 mass = tl.exp(log_int - new_mx[:, :, None]) * weight[:, None, :]
                 total = total * scale + tl.sum(mass, axis=2)
                 if GRAD:
-                    smu = smu * scale + tl.sum(mass * (2.0 * eps * ia * ia), axis=2)
-                    slo = slo * scale + 2.0 * tl.sum(tl.where(eps > 0, 0.0, mass * z2), axis=2)
-                    shi = shi * scale + 2.0 * tl.sum(tl.where(eps > 0, mass * z2, 0.0), axis=2)
+                    mz2 = mass * z2
+                    smu = smu * scale + tl.sum(mass * (2.0 * z * ia), axis=2)
+                    slo = slo * scale + 2.0 * tl.sum(tl.where(pos_eps, 0.0, mz2), axis=2)
+                    shi = shi * scale + 2.0 * tl.sum(tl.where(pos_eps, mz2, 0.0), axis=2)
                     if NOISE:
                         sa = sa * scale + tl.sum(mass * gv[:, None, :], axis=2)
                         sb = sb * scale + tl.sum(mass * (gv * lb)[:, None, :], axis=2)
@@ -273,19 +276,22 @@ if HAVE_TRITON:
                 tl.store(GB + m, tl.sum(acc_b, axis=1) + gb, valid)
 
 
-#: ``(observations per program, outer nodes per inner-grid pass, warps)`` by the
-#: node count.  Tuned on A100: two warps win throughout; 16 nodes per pass for
-#: the 31-node training grid (~1.6x faster than (4, 8, 4)), 8 for the 9-node
-#: locate scan, where 16 wastes most of the pass.
-_CONFIG_MANY, _CONFIG_FEW = (2, 16, 2), (2, 8, 2)
-#: benchmarking override, ``(BM, KO, warps)`` or None
+#: ``(BM, KO, BK, warps)`` for forward and backward passes.  BM=1 halves
+#: register pressure per CTA, avoiding local-memory spills in backward (-17%)
+#: while KO=16 covers the 9-node locate scan in a single inner-grid pass (-22%).
+_CONFIG_FWD = (1, 16, 16, 2)
+_CONFIG_BWD = (1, 16, 8, 2)
+#: benchmarking override, ``(BM, KO, warps)`` or ``(BM, KO, BK, warps)`` or None
 _OVERRIDE = None
 
 
-def _config(n_nodes: int) -> tuple[int, int, int]:
+def _config(n_nodes: int, grad: bool = False) -> tuple[int, int, int, int]:
     if _OVERRIDE is not None:
+        if len(_OVERRIDE) == 3:
+            bm, ko, warps = _OVERRIDE
+            return bm, ko, 8, warps
         return _OVERRIDE
-    return _CONFIG_MANY if n_nodes >= 16 else _CONFIG_FEW
+    return _CONFIG_BWD if grad else _CONFIG_FWD
 
 
 def _launch(grad, mu, mix, v_nodes, hkl, n_ph, p, nodes, sig_b2, miss, outlier=None,
@@ -303,7 +309,7 @@ def _launch(grad, mu, mix, v_nodes, hkl, n_ph, p, nodes, sig_b2, miss, outlier=N
     l1m, lpi, sig_z = miss if miss is not None else (0.0, 0.0, 0.0)
     (l1r, lr, sig_r), lout = outlier if outlier is not None else ((0.0, 0.0, 0.0), None)
     bc = triton.next_power_of_2(C)
-    bm, ko, warps = _config(KN)
+    bm, ko, bk, warps = _config(KN, grad=bool(grad))
     if M:
         _nodes_kernel[(triton.cdiv(M, bm),)](
             mu, n_ph, p["bg_model"], mix,
@@ -317,7 +323,7 @@ def _launch(grad, mu, mix, v_nodes, hkl, n_ph, p, nodes, sig_b2, miss, outlier=N
             out.get("ga", dummy), out.get("gb", dummy),
             M, KN, l1m, lpi, sig_z, l1r, lr, sig_r,
             C, int(nodes), sig_b2 is not None, miss is not None, outlier is not None, bool(grad),
-            bm, 8, bc, ko, ko * bc, bool(noise),
+            bm, bk, bc, ko, ko * bc, bool(noise),
             num_warps=warps,
         )
     return out
