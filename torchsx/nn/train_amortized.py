@@ -27,6 +27,7 @@ from pathlib import Path
 import torch
 from torch import Tensor
 
+from torchsx.merging.likelihood.detector_noise import SourceTerms
 from torchsx.merging.likelihood.poisson import poisson_logpeak
 from torchsx.merging.observations import PreparedObs
 from torchsx.nn.merge_target import MergeTargetOut, unity_merge
@@ -717,9 +718,13 @@ class AmortizedTrainer:
         noise = (self.objective.noise_terms(meta)
                  if hasattr(self.objective, "noise_terms") else None)
         if noise is not None:
-            # the learned detector variance A + B (counting)
             nA, nB = (t.detach() for t in noise)
-            var_count = nA + nB * var_count
+            if isinstance(noise, SourceTerms):
+                # the source's own variance at the model's signal, A + B S
+                var_count = nA + nB * (K * I0 + bg)
+            else:
+                # the learned detector variance A + B (counting)
+                var_count = nA + nB * var_count
         var = (var_count + var_scatter).clamp(min=1e-12)
         # Same argument for the mean: under a bg_mean_offset the model claims
         # E[n] = K*I0 + bg + offset, so the residual this metric standardises

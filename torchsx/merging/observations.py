@@ -71,6 +71,9 @@ class ObsInfo:
     beam_energy: Tensor | None = None    # (n,) per-image photon energy (eV)
     crystal_res: Tensor | None = None    # (n,) per-crystal diffraction limit
     n_pix: Tensor | None = None          # (n,) pixels summed in the disk (recorded, else nominal)
+    #: ``(n, 2)`` the source's variance law of ``I_obs``, ``Var = A + B S`` in
+    #: photons (rows of 0: none recorded); on-disk stores only
+    obs_noise: Tensor | None = None
     #: Per-CRYSTAL metadata, ``(n_crystals, len(CRYSTAL_FEAT_COLUMNS))``, indexed
     #: by ``crystal_id`` -- the full table is kept under slice/gather, like
     #: ``delay_bin_idx``.  Consumed by the crystal-level input head of the scale
@@ -103,6 +106,7 @@ class ObsInfo:
             sigma=None if self.sigma is None else self.sigma[s:e],
             crystal_res=None if self.crystal_res is None else self.crystal_res[s:e],
             n_pix=None if self.n_pix is None else self.n_pix[s:e],
+            obs_noise=None if self.obs_noise is None else self.obs_noise[s:e],
             beam_energy=None if self.beam_energy is None else self.beam_energy[s:e],
             q_dir=None if self.q_dir is None else self.q_dir[s:e],
             crystal_feat=self.crystal_feat,              # per-crystal — full table kept
@@ -143,6 +147,7 @@ class ObsInfo:
             beam_energy=_g(self.beam_energy),
             crystal_res=_g(self.crystal_res),
             n_pix=_g(self.n_pix),
+            obs_noise=_g(self.obs_noise),
             crystal_feat=self.crystal_feat,
             obs_id=self.obs_id[idx],
             delay_bin_idx=self.delay_bin_idx,
@@ -170,6 +175,7 @@ class ObsInfo:
             beam_energy=_m(self.beam_energy),
             crystal_res=_m(self.crystal_res),
             n_pix=_m(self.n_pix),
+            obs_noise=_m(self.obs_noise),
             crystal_feat=_m(self.crystal_feat),
             obs_id=_m(self.obs_id),
             delay_bin_idx=_m(self.delay_bin_idx),

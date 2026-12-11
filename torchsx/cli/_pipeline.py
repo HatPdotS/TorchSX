@@ -394,6 +394,8 @@ def load_prep(args, *, recipe_defaults: dict | None = None, verbose: bool = True
             recipe.update(_recipe(args, d, splits, d_min, builder.spacegroup or spacegroup,
                                   merge_friedel, gain, radii, noise, resolved, measurement,
                                   disk_size, background, per_image_k0))
+            # observations whose source recorded its variance law (--detector-noise probixi)
+            recipe["obs_noise_rows"] = int(builder.n_obs_noise)
             meta_out.update({"signature": signature, "recipe": recipe, "bg_var_factor": bvf})
             return meta_out
 
@@ -1160,6 +1162,27 @@ def build_stack(bundle: PrepBundle, args, *, ckpt: dict | None = None,
     scale = AmortizedScale.from_prep(prep, **kw).to(dev)
 
     bvf = (ck.get("likelihood") or {}).get("bg_var_factor", bundle.bg_var_factor)
+    noise_rec = ck.get("detector_noise") if ck else None
+    # The source's own variance law (probixi err_a, err_b) describes the
+    # model-subtracted count, and its A holds the background estimate's variance:
+    # the likelihood takes no variance factor of its own.  Rows without a record
+    # keep the factor this run would otherwise have used.
+    probixi_noise = (((noise_rec or {}).get("config") or {}).get("kind") == "probixi" if ck
+                     else getattr(args, "detector_noise", None) == "probixi")
+    fallback_bvf = float(bvf)
+    if probixi_noise:
+        if bundle.recipe.get("background") != "model":
+            raise SystemExit("--detector-noise probixi describes the model-subtracted count; "
+                             "it needs the modelled background of a probixi database "
+                             "(reflections.background_model)")
+        rows = int(bundle.recipe.get("obs_noise_rows") or 0)
+        if not rows:
+            raise SystemExit("--detector-noise probixi: the input records no variance law "
+                             "(reflections.err_a, err_b of a probixi database)")
+        if verbose:
+            print(f"  source variance law: {rows:,} of {bundle.prep.n_obs_total:,} observations",
+                  flush=True)
+        bvf = 0.0
     # the +c mean correction applies to the annulus estimate only
     bg_mean_offset = (bg_mean_offset_from_ckpt(ck) if ck
                       else 0.0 if bundle.recipe.get("background") == "model" else float(bvf))
@@ -1199,8 +1222,8 @@ def build_stack(bundle: PrepBundle, args, *, ckpt: dict | None = None,
     # builds it from --detector-noise.  auto: one global B when preparation
     # replaced the declared gain by its calibration, whose estimate is biased
     # (a global B is exactly a gain correction on the integrated sums), else none;
-    # panel: A and/or B per panel (--noise-terms, panels from the stream's panel ids).
-    noise_rec = ck.get("detector_noise") if ck else None
+    # panel: A and/or B per panel (--noise-terms, panels from the stream's panel ids);
+    # probixi: the variance the source records per observation, fixed.
     noise_mode = None if ck else getattr(args, "detector_noise", None)
     if noise_mode == "auto":
         selection = (bundle.recipe.get("measurement") or {}).get("gain_selection") or {}
@@ -1208,13 +1231,19 @@ def build_stack(bundle: PrepBundle, args, *, ckpt: dict | None = None,
         if verbose:
             print(f"detector noise auto: {noise_mode} (gain from "
                   f"{'calibration' if noise_mode == 'global_B' else 'input'})", flush=True)
-    if noise_rec or noise_mode in ("global_B", "panel"):
-        from torchsx.merging.likelihood.detector_noise import DetectorNoise
+    if noise_rec or noise_mode in ("global_B", "panel", "probixi"):
+        from torchsx.merging.likelihood.detector_noise import (
+            DetectorNoise,
+            ProbixiNoise,
+            noise_from_config,
+        )
         if noise_rec:
-            dn = DetectorNoise.from_config(noise_rec["config"])
+            dn = noise_from_config(noise_rec["config"])
             dn.load_state_dict({k: torch.tensor(v, dtype=torch.float32)
                                 for k, v in noise_rec["state"].items()})
             noise_mode = "checkpoint"
+        elif noise_mode == "probixi":
+            dn = ProbixiNoise(fallback_bvf)
         elif noise_mode == "global_B":
             dn = DetectorNoise(1, terms="B")
         else:
@@ -1225,11 +1254,15 @@ def build_stack(bundle: PrepBundle, args, *, ckpt: dict | None = None,
                 n_groups = int(pid.max()) + 1 if pid is not None else 1
             dn = DetectorNoise(n_groups, terms=str(getattr(args, "noise_terms", "AB") or "AB"))
         obj.detector_noise = dn.to(dev)
-        if verbose:
+        if verbose and isinstance(dn, ProbixiNoise):
+            print(f"detector noise: {noise_mode}, the source's V = A + B S per observation "
+                  f"(fixed; rows without one: lam + {dn.fallback_bvf:.4f} bg)")
+        elif verbose:
             print(f"detector noise: {noise_mode}, {dn.n_groups} panel(s), "
                   f"V = A + B (lam + sig_b2), fitted terms {dn.terms}")
     elif noise_mode not in (None, "off"):
-        raise ValueError(f"Unknown detector noise mode {noise_mode!r}; expected auto, off or panel")
+        raise ValueError(f"Unknown detector noise mode {noise_mode!r}; expected auto, off, panel "
+                         "or probixi")
 
     # The outer grid is deliberately NOT inherited from the checkpoint.  A
     # training run may integrate on a cheaper grid than a merge should: at a

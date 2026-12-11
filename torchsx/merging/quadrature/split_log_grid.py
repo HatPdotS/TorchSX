@@ -54,6 +54,7 @@ import torch
 from torch import Tensor
 
 from torchsx.merging.likelihood.base import DetectionLikelihood
+from torchsx.merging.likelihood.detector_noise import SourceTerms
 from torchsx.merging.likelihood.poisson import Poisson, poisson_logpeak
 from torchsx.merging.observations import ObsInfo
 from torchsx.merging.quadrature.base import Quadrature
@@ -168,8 +169,11 @@ class SplitLogGrid(Quadrature):
         ``noise`` is the learned detector noise, ``(A, B)`` per observation
         (:class:`~torchsx.merging.likelihood.detector_noise.DetectorNoise`): the
         counting variance becomes ``V = A + B (lam + sig_b2)``, so the window, the
-        dense zone and ``log L(0)`` follow ``V``.  The terms enter detached -- node
-        positions are data here, as they are for the other parameters.
+        dense zone and ``log L(0)`` follow ``V``.  The source's own variance
+        (:class:`~torchsx.merging.likelihood.detector_noise.ProbixiNoise`) is ``V = A + B S``
+        for ``S >= 0``: its peak sits at ``S = s0``, not below the background.  The
+        terms enter detached -- node positions are data here, as they are for the
+        other parameters.
         ``g0 = d log L(0) / d V0`` and the pieces of ``log L(0)`` (``N0``, ``lam0``,
         ``s2``) are returned for the gradients.
         """
@@ -192,7 +196,11 @@ class SplitLogGrid(Quadrature):
         nz = None if noise is None else tuple(t.detach().to(bg.dtype) for t in noise)
         V0 = noise_variance(lam0, s2, nz)                       # at S = 0
         dV0 = torch.ones_like(lam0) if nz is None else nz[1]   # dV/dS
-        V_n = noise_variance(n.clamp(min=1.0), s2, nz)          # at the peak, lam ~ n
+        lam_n = n.clamp(min=1.0)
+        if isinstance(noise, SourceTerms):
+            # the source's law holds for S >= 0 only (A' = A - B bg): at the peak S = s0
+            lam_n = torch.maximum(lam_n, lam0)
+        V_n = noise_variance(lam_n, s2, nz)                     # at the peak, lam ~ n
         sig_S = V_n.sqrt()
 
         # Poisson factor about its own peak, on the kernel's scale

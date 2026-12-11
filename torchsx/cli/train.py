@@ -61,12 +61,13 @@ def _build_parser():
     # Initial fraction of the learnable detector-outlier component (default 0 = off;
     # the merge inherits the checkpoint).
     p.add_argument("--outlier-frac", type=_fraction, default=None, help=argparse.SUPPRESS)
-    p.add_argument("--detector-noise", choices=("off", "auto", "panel"), default=None,
+    p.add_argument("--detector-noise", choices=("off", "auto", "panel", "probixi"), default=None,
                    help="learned detector variance A + B (lam + sig_b2), fitted with the network. "
                         "off (default): none; auto: one global B (a gain correction on the integrated "
                         "sums) when preparation replaced the declared gain by its calibration, none "
-                        "otherwise; panel: per detector panel, terms from --noise-terms. The merge "
-                        "inherits the checkpoint")
+                        "otherwise; panel: per detector panel, terms from --noise-terms; probixi: the "
+                        "variance A + B S the database records per observation (err_a, err_b; fixed, "
+                        "needs its modelled background). The merge inherits the checkpoint")
     p.add_argument("--noise-terms", default=None, choices=("AB", "A", "B"),
                    help="--detector-noise panel: which of the terms A, B are fitted (default AB; "
                         "B alone is a per-panel gain correction)")
