@@ -184,8 +184,7 @@ detail.
 ## Other commands
 
 - `torchsx.merge run/best.pt more.stream -o more/` merges new or additional
-  data with a trained network, into `more/merged.mtz` and its halves, as
-  `torchsx.train` writes its merge into the run directory.
+  data with a trained network into `more/merged.mtz`, as in a run directory.
 - `torchsx.train indexed.stream --resume run/last.pt -o run2/` trains a network
   further, starting from a checkpoint
   ([Continuing a run](https://github.com/HatPdotS/TorchSX/blob/master/docs/cli.md#continuing-a-run)).

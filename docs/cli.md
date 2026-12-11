@@ -53,7 +53,7 @@ torchsx.train --split NAME=PATH --split NAME=PATH --spacegroup SG -o RUN [option
 
 | Option | Default | |
 |---|---|---|
-| `-o`, `--out RUN` | | Run directory, created if needed: checkpoints, `run.json`, `training_summary.json`, `metrics.jsonl` and the merge, named as `torchsx.merge` names its own. |
+| `-o`, `--out RUN` | | Run directory. |
 | `--no-merge` | | Stop after saving the checkpoints, for a separate `torchsx.merge`. |
 | `--tether-report` | off | Report the tether's terms over each state's merged observations in `merged.metrics.json` (see [Sum-of-spots tether](#sum-of-spots-tether)). |
 | `--free-from FILE` | 5 % new | Copy the free set from an `.mtz` (`R-free-flags` or `FreeR_flag`). |
@@ -139,12 +139,9 @@ being merged (see [Intensity prior](#intensity-prior)); `--int-radius`, `--gain`
 data from the same experiment, or other states. Merging the training data
 reproduces the merge written by `torchsx.train`.
 
-`-o` is a directory, as in `torchsx.train`, created if needed, and the merge
-files in it are named as in a run directory. With one state the output is
-`OUT/merged.mtz` with its two halves and `OUT/merged.metrics.json`. With several
-states each gets its own set: `merged_dark.mtz`, `merged_dark_half1.mtz`, and so
-on. Time and GPU memory by phase go to `OUT/merged.resources.json`. A `-o` that
-ends in `.mtz` is refused.
+`-o` is a directory, as in `torchsx.train`. With one state it gets `merged.mtz`, its two halves and
+`merged.metrics.json`. With several states each gets its own set:
+`merged_dark.mtz`, `merged_dark_half1.mtz`, and so on.
 
 ## States
 

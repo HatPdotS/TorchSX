@@ -46,8 +46,7 @@ def _fraction(value):
 
 def _build_parser():
     p = argparse.ArgumentParser(prog="torchsx.train", description=__doc__)
-    P.add_shared_args(p, out="run directory, created if needed: checkpoints, run.json, training_summary.json, "
-                             "metrics.jsonl and the merges, laid out as torchsx.merge lays out its -o")
+    P.add_shared_args(p, out="run directory")
     p.add_argument("--resume", type=Path, default=None, metavar="CKPT",
                    help="continue from a checkpoint of torchsx.train (best.pt or last.pt): its network "
                         "and fitted settings are the start of this run, which trains --steps more "
@@ -389,10 +388,10 @@ def run_updates(tr, steps, *, eval_every: int = 100, probe=None, resumed: bool =
                         note = f"; {held} (step reversal {a['step_reversal']:+.2f})"
                     print(f"  validation state 0: nll/obs {result['nll_per_obs']:.5f}{note}", flush=True)
                 tr.save_best()
-                _save_current(tr, P.OutputDir(Path(tr.cfg.outdir)).checkpoint("last"))
+                _save_current(tr, Path(tr.cfg.outdir) / "last.pt")
     if not steps:
         tr.save_best()
-        _save_current(tr, P.OutputDir(Path(tr.cfg.outdir)).checkpoint("last"))
+        _save_current(tr, Path(tr.cfg.outdir) / "last.pt")
     tr.load_average()
     return updates
 
@@ -415,7 +414,7 @@ def main(argv=None):
     random.seed(args.seed)
     np.random.seed(args.seed % 2**32)
     torch.manual_seed(args.seed)
-    args.out.create()
+    args.out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     probe = P.ResourceProbe(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     probe.begin("prepare")
@@ -454,7 +453,7 @@ def main(argv=None):
         grad_clip=20.0, log_every=25,
         posterior_k_coarse=31, posterior_m_fine=129, posterior_n_sigma=6.0,
         posterior_checkpoint_nodes=True,
-        outdir=str(args.out.path), seed=args.seed,
+        outdir=str(args.out), seed=args.seed,
         heldout_crystal_ids=None if heldout_ids is None else heldout_ids.tolist(),
         noise_lr_mult=args.noise_lr_mult,
         tether=tether, lam_tether=tether_weight,
@@ -486,7 +485,7 @@ def main(argv=None):
             recipe["resumed_from"] = dict(checkpoint=str(args.resume.resolve()),
                                           updates=tr.updates_before)
         tr.data_recipe = dict(bundle.recipe, training=recipe)
-        args.out.recipe.write_text(json.dumps(tr.data_recipe, indent=2) + "\n")
+        (args.out / "run.json").write_text(json.dumps(tr.data_recipe, indent=2) + "\n")
         print(f"train {tr.train_crystals.numel():,}, validation {tr.heldout_crystals.numel():,} crystals; "
               f"{args.steps} total updates across {tr.n_conditions} states", flush=True)
         if ckpt is not None:
@@ -499,7 +498,7 @@ def main(argv=None):
         updates = run_updates(tr, args.steps, eval_every=args.eval_every, probe=probe,
                               resumed=ckpt is not None)
         probe.end()
-        summary_path = args.out.training_summary
+        summary_path = args.out / "training_summary.json"
         enc = getattr(tr.scale, "encoder", None)
         summary = dict(steps=args.steps, updates_per_state=updates, best_step=tr.best_step,
                        elapsed_seconds=time.time()-t0, resources=probe.summary(),
