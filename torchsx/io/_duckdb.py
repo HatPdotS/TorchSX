@@ -50,7 +50,7 @@ _NM_INV_PER_A_INV = 10.0
 #: the stream parser's sentinel.
 _NO_RESOLUTION = 999.0
 #: newest probixi database schema this reader understands
-SUPPORTED_DB_SCHEMA = 2  # schema 2 adds columns and tables only (rank, model-variance and error-model records)
+SUPPORTED_DB_SCHEMA = 3  # schema 2 adds rank/error-model records; schema 3 drops columns TorchSX does not read and adds model_var/null_boxes
 
 # Per-crystal columns, in the order the reciprocal/cell tensors are built.
 _RECIP_COLS = (
