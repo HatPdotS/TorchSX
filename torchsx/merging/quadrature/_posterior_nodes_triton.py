@@ -3,7 +3,7 @@
 ``PosteriorMergeTarget.accumulate`` needs, for every reflection ``h`` and
 outer node ``k``, ``S[h, k] = sum_{j in h} log p(n_j | log_mean = v[h, k] +
 mu_j)`` -- the mixture marginal of ``_split_mixture_triton`` at ``K`` shifted
-centres per observation, optionally mixed with the miss component.  Called
+centres per observation.  Called
 node by node, every call reloads the observation and rebuilds its detector
 factor on the inner grid, although both depend on ``(n, bg)`` alone.  Here one
 program takes a tile of observations, loads them once, and evaluates ``KO``
@@ -18,16 +18,15 @@ tails and derivatives are those of ``_mixture_fwd``, line for line.
 
 Detector noise (optional, ``(A, B)`` per observation): the counting variance at each
 inner node is ``V = A + B (lam + sig_b2)`` and the deviance is scaled by
-``iphi = lam / V`` (``log L(0)`` of tail and miss likewise, from ``grid_params``).  Its
-gradient is the posterior mean over (node, tail, miss) of
+``iphi = lam / V`` (``log L(0)`` of the tail likewise, from ``grid_params``).  Its
+gradient is the posterior mean over (node, tail) of
 ``d log p / d V = -D_raw lam / V^2 - 1 / (2 V)`` times ``dV/dA = 1`` and
 ``dV/dB = lam + sig_b2``: two more mass-weighted statistics in the window, closed forms
-at ``S = 0`` for tail and miss.
+at ``S = 0`` for the tail.
 """
 from __future__ import annotations
 
 import torch
-import torch.nn.functional as F
 from torch.autograd.function import once_differentiable
 
 from torchsx.merging.quadrature._split_log_grid_triton import HAVE_TRITON
@@ -41,21 +40,15 @@ if HAVE_TRITON:
 
     @triton.jit
     def _nodes_kernel(
-        Mu, Counts, Bg, Mix, Sig2, Peak, L0, Lout,
+        Mu, Counts, Bg, Mix, Sig2, Peak, L0,
         Xlo, H1, Dlo, Hd, Dhi, H2, N1, N1d,
-        Hkl, V, S, G, Gmu, Gmix, Gz, Gr, NA, NB, G0, GA, GB,
-        M, KN, l1m, lpi, sig_z, l1r, lr, sig_r,
-        C: tl.constexpr, NI: tl.constexpr, BG_VAR: tl.constexpr, MISS: tl.constexpr,
-        OUTLIER: tl.constexpr, GRAD: tl.constexpr, BM: tl.constexpr, BK: tl.constexpr, BC: tl.constexpr,
+        Hkl, V, S, G, Gmu, Gmix, NA, NB, G0, GA, GB,
+        M, KN,
+        C: tl.constexpr, NI: tl.constexpr, BG_VAR: tl.constexpr,
+        GRAD: tl.constexpr, BM: tl.constexpr, BK: tl.constexpr, BC: tl.constexpr,
         KO: tl.constexpr, J: tl.constexpr, NOISE: tl.constexpr,
     ):
         # J = KO * BC columns: (outer node, component) pairs, node-major.
-        l1m = l1m.to(tl.float32)
-        lpi = lpi.to(tl.float32)
-        sig_z = sig_z.to(tl.float32)
-        l1r = l1r.to(tl.float32)
-        lr = lr.to(tl.float32)
-        sig_r = sig_r.to(tl.float32)
         m = tl.program_id(0) * BM + tl.arange(0, BM)
         valid = m < M
         mu = tl.load(Mu + m, valid, other=0.0)
@@ -63,8 +56,6 @@ if HAVE_TRITON:
         bg = tl.load(Bg + m, valid, other=1.0)
         peak = tl.load(Peak + m, valid, other=0.0)
         l0 = tl.load(L0 + m, valid, other=0.0)
-        if OUTLIER:
-            lo = tl.load(Lout + m, valid, other=0.0)
         xlo = tl.load(Xlo + m, valid, other=0.0)
         h1 = tl.load(H1 + m, valid, other=1.0)
         dlo = tl.load(Dlo + m, valid, other=0.0)
@@ -108,13 +99,9 @@ if HAVE_TRITON:
             acc_mu = tl.zeros((BM, J), tl.float32)
             acc_lo = tl.zeros((BM, J), tl.float32)
             acc_hi = tl.zeros((BM, J), tl.float32)
-            gz = tl.zeros((BM,), tl.float32)
-            gr = tl.zeros((BM,), tl.float32)
             if NOISE:
                 acc_a = tl.zeros((BM, J), tl.float32)
                 acc_b = tl.zeros((BM, J), tl.float32)
-                ga = tl.zeros((BM,), tl.float32)
-                gb = tl.zeros((BM,), tl.float32)
 
         for kb in range(0, KN, KO):
             kj = kb + ko
@@ -202,36 +189,8 @@ if HAVE_TRITON:
             lp = hi3 + tl.log(tot3)                           # (BM, KO) mixture marginal
             kk = kb + tl.arange(0, KO)
             omask = valid[:, None] & (kk < KN)[None, :]
-            if MISS:
-                lmiss = lpi + l0[:, None]
-                lkeep = l1m + lp
-                lpm = tl.maximum(lkeep, lmiss) + libdevice.log1p(tl.exp(-tl.abs(lkeep - lmiss)))
-            else:
-                lpm = lp
-            if OUTLIER:
-                # detector outliers: (1 - rho) p_miss + rho p_out, p_out per observation
-                lin = l1r + lpm
-                lout = lr + lo[:, None]
-                lpo = tl.maximum(lin, lout) + libdevice.log1p(tl.exp(-tl.abs(lin - lout)))
-            else:
-                lpo = lpm
             if GRAD:
-                gk = tl.load(G + hkl[:, None] * KN + kk[None, :], omask, other=0.0)
-                if OUTLIER:
-                    rin = tl.exp(lin - lpo)
-                    gr += tl.sum(tl.where(omask, gk * (1.0 - rin - sig_r), 0.0), axis=1)
-                    gk = gk * rin
-                if MISS:
-                    r1 = tl.exp(l1m + lp - lpm)
-                    gz += tl.sum(tl.where(omask, gk * (1.0 - r1 - sig_z), 0.0), axis=1)
-                    w = gk * r1
-                    if NOISE:
-                        # the miss component is L(0)
-                        mw = tl.sum(tl.where(omask, gk * (1.0 - r1), 0.0), axis=1)
-                        ga += mw * g0
-                        gb += mw * tb0
-                else:
-                    w = gk
+                w = tl.load(G + hkl[:, None] * KN + kk[None, :], omask, other=0.0)
                 resp = tl.reshape(e3 / tot3[:, :, None], (BM, J))
                 wj = tl.reshape(tl.broadcast_to(w[:, :, None], (BM, KO, BC)), (BM, J))
                 pw, pt = tl.exp(win - lp_c), tl.exp(tail - lp_c)
@@ -251,7 +210,7 @@ if HAVE_TRITON:
                     acc_a += wr * (pw * sa / total + pt * g0[:, None])
                     acc_b += wr * (pw * sb / total + pt * tb0[:, None])
             else:
-                tl.atomic_add(S + hkl[:, None] * KN + kk[None, :], lpo, mask=omask)
+                tl.atomic_add(S + hkl[:, None] * KN + kk[None, :], lp, mask=omask)
 
         if GRAD:
             g_pi = tl.sum(tl.reshape(acc_pi, (BM, KO, BC)), axis=1)
@@ -267,13 +226,9 @@ if HAVE_TRITON:
             tl.store(Gmix + dst + 2 * C, g_lo, m2)
             tl.store(Gmix + dst + 3 * C, g_hi, m2)
             tl.store(Gmix + dst + 4 * C, tl.zeros((BM, BC), tl.float32), m2)
-            if MISS:
-                tl.atomic_add(Gz, tl.sum(gz, axis=0))
-            if OUTLIER:
-                tl.atomic_add(Gr, tl.sum(gr, axis=0))
             if NOISE:
-                tl.store(GA + m, tl.sum(acc_a, axis=1) + ga, valid)
-                tl.store(GB + m, tl.sum(acc_b, axis=1) + gb, valid)
+                tl.store(GA + m, tl.sum(acc_a, axis=1), valid)
+                tl.store(GB + m, tl.sum(acc_b, axis=1), valid)
 
 
 #: ``(BM, KO, BK, warps)`` for forward and backward passes.  BM=1 halves
@@ -294,35 +249,29 @@ def _config(n_nodes: int, grad: bool = False) -> tuple[int, int, int, int]:
     return _CONFIG_BWD if grad else _CONFIG_FWD
 
 
-def _launch(grad, mu, mix, v_nodes, hkl, n_ph, p, nodes, sig_b2, miss, outlier=None,
+def _launch(grad, mu, mix, v_nodes, hkl, n_ph, p, nodes, sig_b2,
             S=None, G=None, noise=False):
     M, KN = mu.numel(), v_nodes.shape[1]
     C = mix.shape[1] // 5
     dummy = mu
     out = {}
     if grad:
-        out = {"gmu": torch.empty_like(mu), "gmix": torch.empty_like(mix),
-               "gz": torch.zeros(1, device=mu.device, dtype=torch.float32),
-               "gr": torch.zeros(1, device=mu.device, dtype=torch.float32)}
+        out = {"gmu": torch.empty_like(mu), "gmix": torch.empty_like(mix)}
         if noise:
             out.update(ga=torch.empty_like(mu), gb=torch.empty_like(mu))
-    l1m, lpi, sig_z = miss if miss is not None else (0.0, 0.0, 0.0)
-    (l1r, lr, sig_r), lout = outlier if outlier is not None else ((0.0, 0.0, 0.0), None)
     bc = triton.next_power_of_2(C)
     bm, ko, bk, warps = _config(KN, grad=bool(grad))
     if M:
         _nodes_kernel[(triton.cdiv(M, bm),)](
             mu, n_ph, p["bg_model"], mix,
             sig_b2 if sig_b2 is not None else dummy, p["logpeak"], p["log_L0"],
-            lout if lout is not None else dummy,
             *(p[k] for k in ("x_lo", "h1", "d_lo", "h_d", "d_hi", "h2", "n1", "n1d")),
             hkl, v_nodes, S if S is not None else dummy, G if G is not None else dummy,
-            out.get("gmu", dummy), out.get("gmix", dummy), out.get("gz", dummy),
-            out.get("gr", dummy),
+            out.get("gmu", dummy), out.get("gmix", dummy),
             *(p["noise"] if noise else (dummy, dummy)), p["g0"] if noise else dummy,
             out.get("ga", dummy), out.get("gb", dummy),
-            M, KN, l1m, lpi, sig_z, l1r, lr, sig_r,
-            C, int(nodes), sig_b2 is not None, miss is not None, outlier is not None, bool(grad),
+            M, KN,
+            C, int(nodes), sig_b2 is not None, bool(grad),
             bm, bk, bc, ko, ko * bc, bool(noise),
             num_warps=warps,
         )
@@ -331,19 +280,12 @@ def _launch(grad, mu, mix, v_nodes, hkl, n_ph, p, nodes, sig_b2, miss, outlier=N
 
 class _NodeSums(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, mu, mix, miss_logit, outlier_logit, log_out, v_nodes, hkl, n_ph, p, nodes,
-                sig_b2, n_hkl, nA, nB):
-        def _mix(logit):
-            return (float(F.logsigmoid(-logit)), float(F.logsigmoid(logit)), float(torch.sigmoid(logit)))
-        miss = _mix(miss_logit) if miss_logit is not None else None
-        outlier = ((_mix(outlier_logit), log_out.contiguous().float())
-                   if outlier_logit is not None else None)
+    def forward(ctx, mu, mix, v_nodes, hkl, n_ph, p, nodes, sig_b2, n_hkl, nA, nB):
         S = torch.zeros(n_hkl, v_nodes.shape[1], device=mu.device, dtype=torch.float32)
         noise = nA is not None
-        _launch(False, mu, mix, v_nodes, hkl, n_ph, p, nodes, sig_b2, miss, outlier, S=S, noise=noise)
+        _launch(False, mu, mix, v_nodes, hkl, n_ph, p, nodes, sig_b2, S=S, noise=noise)
         ctx.save_for_backward(mu, mix, v_nodes, hkl, n_ph)
-        ctx.p, ctx.nodes, ctx.sig_b2, ctx.miss, ctx.outlier = p, nodes, sig_b2, miss, outlier
-        ctx.noise = noise
+        ctx.p, ctx.nodes, ctx.sig_b2, ctx.noise = p, nodes, sig_b2, noise
         return S
 
     @staticmethod
@@ -351,34 +293,30 @@ class _NodeSums(torch.autograd.Function):
     def backward(ctx, gS):
         mu, mix, v_nodes, hkl, n_ph = ctx.saved_tensors
         out = _launch(True, mu, mix, v_nodes, hkl, n_ph, ctx.p, ctx.nodes, ctx.sig_b2,
-                      ctx.miss, ctx.outlier, G=gS.contiguous(), noise=ctx.noise)
+                      G=gS.contiguous(), noise=ctx.noise)
         need = ctx.needs_input_grad
         return (out["gmu"] if need[0] else None, out["gmix"] if need[1] else None,
-                out["gz"].reshape(()) if need[2] else None,
-                out["gr"].reshape(()) if need[3] else None,
-                None, None, None, None, None, None, None, None,
-                out["ga"] if ctx.noise and need[12] else None,
-                out["gb"] if ctx.noise and need[13] else None)
+                None, None, None, None, None, None, None,
+                out["ga"] if ctx.noise and need[9] else None,
+                out["gb"] if ctx.noise and need[10] else None)
 
 
-def posterior_node_sums(mu, mix, miss_logit, v_nodes, hkl, n_ph, p, nodes, *,
-                        sig_b2=None, n_hkl: int, outlier_logit=None, log_out=None, noise=None):
-    """``S[h, k] = sum_{j: hkl_j = h} log p_miss(n_j | v[h, k] + mu_j)``, ``(n_hkl, K)``.
+def posterior_node_sums(mu, mix, v_nodes, hkl, n_ph, p, nodes, *,
+                        sig_b2=None, n_hkl: int, noise=None):
+    """``S[h, k] = sum_{j: hkl_j = h} log p(n_j | v[h, k] + mu_j)``, ``(n_hkl, K)``.
 
     CUDA float32; ``mix`` is the packed ``(M, 5C)`` fixed-Gaussian mixture,
-    ``p`` the split-grid parameters of ``(n_ph, bg)`` and ``miss_logit`` the
-    objective's miss logit or ``None``.  ``outlier_logit`` with ``log_out``
-    (``(M,)``, :meth:`MarginalNLL.log_outlier`) adds the detector-outlier
-    component.  ``noise = (A, B)`` (each ``(M,)``) is the detector noise; ``p`` must
-    then be the grid built with the same values (``grid_params(..., noise)``); the
-    kernel reads the grid's detached copies and returns the gradients to these.
-    Differentiable in ``mu``, ``mix``, both logits and the noise terms.  Summation
-    into ``S`` uses atomics, so the last bits vary from run to run.
+    ``p`` the split-grid parameters of ``(n_ph, bg)``.  ``noise = (A, B)``
+    (each ``(M,)``) is the detector noise; ``p`` must then be the grid built
+    with the same values (``grid_params(..., noise)``); the kernel reads the
+    grid's detached copies and returns the gradients to these.  Differentiable
+    in ``mu``, ``mix`` and the noise terms.  Summation into ``S`` uses atomics,
+    so the last bits vary from run to run.
     """
     if (noise is None) != (p.get("noise") is None):
         raise ValueError("the grid and the call disagree about detector noise; build the grid "
                          "with grid_params(..., noise) and pass the same terms")
     nA, nB = noise if noise is not None else (None, None)
-    return _NodeSums.apply(mu.contiguous(), mix.contiguous(), miss_logit, outlier_logit, log_out,
+    return _NodeSums.apply(mu.contiguous(), mix.contiguous(),
                            v_nodes.contiguous().float(), hkl.contiguous(), n_ph.contiguous(),
                            p, int(nodes), sig_b2, int(n_hkl), nA, nB)

@@ -1,4 +1,4 @@
-"""Two-width (asymmetric) GenGauss scatter and the miss component.
+"""Two-width (asymmetric) GenGauss scatter.
 
 Contract: with ``log_alpha_hi == log_alpha`` (or ``None``) every path is the
 symmetric family, bit for bit where the code path is shared and to float32
@@ -174,7 +174,7 @@ def test_split_triton_asym_matches_eager(bvf):
     assert float((g_s[1] - g_a[1] - g_a[3]).abs().max()) < 1e-3 * float(g_s[1].abs().max()) + 1e-4
 
 
-# ---------------------------------------------------------------- predicted scatter + miss
+# ---------------------------------------------------------------- predicted scatter
 
 def test_predicted_scatter_passes_both_widths():
     from torchsx.merging.scatter.predicted import PredictedGenGaussScatter
@@ -192,34 +192,26 @@ def test_predicted_scatter_passes_both_widths():
     assert sc.log_alpha_hi_obs(None, M) is None
 
 
-def test_miss_mixture_is_normalised_and_off_by_default():
+def test_marginal_nll_is_normalised_and_parameter_free():
     from torchsx.nn.objective import MarginalNLL
     import torchsx.merging.quadrature.split_log_grid as slg
     slg._DISABLE_TRITON = True
-    torch.manual_seed(7)
-    M = 6
-    bg = torch.tensor([0.5, 3.0, 20.0, 100.0, 400.0, 2.0])
-    la = torch.full((M,), math.log(1.0)); lb = torch.zeros(M)
-    mu = torch.tensor([0.0, 1.0, 3.0, 4.0, 5.0, -3.0])   # e^mu well inside the n grid, Laplace tail included
-    # plain Poisson: the kernel's peak-relative form plus logpeak IS log p(n), so
-    # summing exp(lp) over n must give 1 with and without the miss component
-    lik = Poisson(bg_var_factor=0.0)
-    n_grid = torch.arange(0, 6000).float()
-    for miss in (0.0, 0.07):
-        obj = MarginalNLL(SplitLogGrid(192), lik, miss_frac=miss)
-        assert (obj.miss_logit is None) == (miss == 0.0)
+    try:
+        torch.manual_seed(7)
+        M = 6
+        bg = torch.tensor([0.5, 3.0, 20.0, 100.0, 400.0, 2.0])
+        la = torch.full((M,), math.log(1.0)); lb = torch.zeros(M)
+        mu = torch.tensor([0.0, 1.0, 3.0, 4.0, 5.0, -3.0])   # e^mu well inside the n grid, Laplace tail included
+        # plain Poisson: the kernel's peak-relative form plus logpeak IS log p(n), so
+        # summing exp(lp) over n must give 1
+        lik = Poisson(bg_var_factor=0.0)
+        n_grid = torch.arange(0, 6000).float()
+        obj = MarginalNLL(SplitLogGrid(192), lik)
+        assert not list(obj.parameters())
         tot = torch.zeros(M, dtype=torch.float64)
         for n in n_grid:
             lp = obj.log_prob(_scatter(la, lb), None, mu, n.expand(M), bg, None)
             tot += lp.double().exp()
         assert torch.allclose(tot, torch.ones(M, dtype=torch.float64), atol=2e-2), tot
-    lik = Poisson(bg_var_factor=0.5)
-    slg._DISABLE_TRITON = False
-    obj0 = MarginalNLL(SplitLogGrid(192), lik)
-    obj1 = MarginalNLL(SplitLogGrid(192), lik, miss_frac=0.1)
-    n = torch.tensor([0.0, 4.0, 25.0, 90.0, 380.0, 1.0])
-    lp0 = obj0.log_prob(_scatter(la, lb), None, mu, n, bg, None)
-    lp1 = obj1.log_prob(_scatter(la, lb), None, mu, n, bg, None)
-    # the miss term can only add probability where the scatter predicted a signal
-    assert (lp1 >= lp0 + math.log(0.9) - 1e-5).all()
-    assert list(obj1.parameters()) and not list(obj0.parameters())
+    finally:
+        slg._DISABLE_TRITON = False
