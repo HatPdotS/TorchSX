@@ -2,12 +2,13 @@
 
 ## v0.3.0
 
-Checkpoints and prepared stores of 0.2.x load unchanged. Scripts may need changes (`-o` of `torchsx.merge`, `--merge-friedel`), and merged values change.
+Checkpoints and prepared stores of 0.2.x load unchanged. Scripts may need changes (`-o` of `torchsx.merge`, `--merge-friedel`, `--miss-frac`), and merged values change.
 
 ### Command line
 
 - `-o` of `torchsx.merge` is a directory, as in `torchsx.train`, holding `merged.mtz` (`merged_STATE.mtz`), its halves, `merged.metrics.json` and `merged.resources.json` (#43). `-o merged.mtz` now makes a directory `merged.mtz/`: give `-o .` instead.
 - `--merge-friedel` is removed from `torchsx.train`, `torchsx.merge` and `torchsx.stats`: merging Friedel mates is the default, `--no-merge-friedel` stays.
+- `--miss-frac` is removed, with the miss component it set and the hidden detector-outlier component (`--outlier-frac`): the scatter model is the four-component Gaussian mixture alone (#48). Checkpoints trained with either component still load, and `torchsx.merge` leaves it out.
 
 ### New
 
@@ -21,12 +22,12 @@ Checkpoints and prepared stores of 0.2.x load unchanged. Scripts may need change
 ### Merged values
 
 - The Wilson surface is solved, not trained: every training batch, and every merge, solves the coefficients that maximise the marginal likelihood of its own observations. A merge of other data, or of a state the network was not trained on, gets the prior of its own observations. The coefficients stored in older checkpoints are where the merge starts.
-- The fold encoder runs its blocks in bf16 under autocast, with fused QKV projections; the geometry correction stays in float32. `TORCHSX_PEER_BF16=0` turns it off.
+- The fold encoder runs its blocks in bf16 under autocast, with fused QKV projections; the geometry correction stays in float32 (#46). `TORCHSX_PEER_BF16=0` turns it off.
 - The flat CC1/2 of `torchsx.merge-stats` takes each reflection's local trend from a plane through its 32 nearest reflections in reciprocal space. Halves that agree to a few percent now read close to zero in every shell instead of 0.3 to 0.7. The neighbour search is 4 to 8 times faster.
 
 ### Speed and memory
 
-- A merge caches each crystal's predictions on its first pass and reuses them for the later passes and both halves, instead of running the encoder up to eight times per crystal. The cache spills to `/scratch/$USER` or `$TMPDIR` above 1.5 GiB.
+- A merge caches each crystal's predictions on its first pass and reuses them for the later passes and both halves, instead of running the encoder up to eight times per crystal (#46). The cache spills to `/scratch/$USER` or `$TMPDIR` above 1.5 GiB.
 - A merge reads at most 2 million observations per batch, lowering its device memory.
 - Retuned Triton posterior-node kernel: about 17% faster backward pass, 22% faster locate scan.
 - Batch buffers are reused by the store, fixing host memory growth of one batch per update with torch 2.13 on aarch64, which on hosts with `zone_reclaim_mode` set slowed updates from seconds to minutes.
