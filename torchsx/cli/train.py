@@ -37,13 +37,6 @@ def _steps(value):
     return number
 
 
-def _fraction(value):
-    number = float(value)
-    if not 0 <= number < 1:
-        raise argparse.ArgumentTypeError(f"Expected a fraction in [0, 1), got {value!r}")
-    return number
-
-
 def _build_parser():
     p = argparse.ArgumentParser(prog="torchsx.train", description=__doc__)
     P.add_shared_args(p, out="run directory")
@@ -54,13 +47,6 @@ def _build_parser():
                         "from the checkpoint, as in torchsx.merge")
     p.add_argument("--steps", type=_steps, default=400,
                    help="total optimizer updates, balanced across states (default 400)")
-    p.add_argument("--miss-frac", type=_fraction, default=None,
-                   help="initial fraction of the learnable miss component (a predicted reflection "
-                        "that recorded no signal); 0 = off (default 0.03; the merge inherits the "
-                        "checkpoint)")
-    # Initial fraction of the learnable detector-outlier component (default 0 = off;
-    # the merge inherits the checkpoint).
-    p.add_argument("--outlier-frac", type=_fraction, default=None, help=argparse.SUPPRESS)
     p.add_argument("--detector-noise", choices=("off", "auto", "panel"), default=None,
                    help="learned detector variance A + B (lam + sig_b2), fitted with the network. "
                         "off (default): none; auto: one global B (a gain correction on the integrated "
@@ -127,7 +113,6 @@ def _build_parser():
 #: from that record, so ``--resume`` refuses them rather than ignore them.  Each
 #: defaults to None in the parser: given or not is all a resumed run asks.
 MODEL_FLAGS = {
-    "miss_frac": "--miss-frac", "outlier_frac": "--outlier-frac",
     "detector_noise": "--detector-noise", "noise_terms": "--noise-terms",
     "context_folds": "--context-folds", "ctx_layers": "--ctx-layers",
     "query_layers": "--query-layers", "refine_geometry": "--refine-geometry",

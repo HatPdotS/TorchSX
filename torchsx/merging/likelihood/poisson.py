@@ -20,10 +20,9 @@ def poisson_log_prob_at_zero_signal(
     ``bg`` is the background the *model* uses — pass
     ``likelihood.model_bg(bg)``, not the raw stored estimate.
 
-    Three call sites need exactly this quantity and used to each write it out:
-    the analytic tail of :meth:`SplitLogGrid.grid_params` (``log_L0``), the miss
-    component of :class:`MarginalNLL`, and the Triton kernels.  It is kept here,
-    next to the likelihood whose algebra it is.
+    Used by the analytic tail of :meth:`SplitLogGrid.grid_params` (``log_L0``)
+    and the Triton kernels, kept here next to the likelihood whose algebra it
+    is.
     """
     n = n.to(bg.dtype)
     lam0 = bg.clamp(min=1e-6)

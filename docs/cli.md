@@ -42,7 +42,6 @@ torchsx.train --split NAME=PATH --split NAME=PATH --spacegroup SG -o RUN [option
 | `--warmup N` | 25 | Learning-rate warm-up, in updates: the first N of `--steps`, whatever the number of states. |
 | `--lr-schedule` | `constant` | Learning rate after the warm-up: `constant`, or `cosine` decay to zero at the last update. |
 | `--average-last N` | 5 | When the last N updates oscillate, validate, checkpoint and merge the mean of the network after each of them; 0 uses the last update alone. |
-| `--miss-frac F` | 0.03 | Initial weight of the miss component, a predicted reflection that recorded no signal; 0 turns it off. |
 | `--prior` | `wilson` | Intensity prior: `wilson`, the only one (see [Intensity prior](#intensity-prior)). |
 | `--tether TERMS` | `gauge` | Directions the likelihood leaves to the model, held at the raw counts; `none` turns it off (see [Sum-of-spots tether](#sum-of-spots-tether)). |
 | `--pseudo-translation` | `auto` | Finds translational pseudo-symmetry in the data and, with a dominant translation, handles its classes of reflections; `off` skips the search (see [Pseudo-translation](#pseudo-translation)). |
@@ -100,13 +99,13 @@ with it, not the optimizer: the run starts a new optimizer, with its warm-up.
 `last.pt` continues from the end of a run and `best.pt` from its best
 validation loss.
 
-The checkpoint supplies what it supplies to `torchsx.merge`: the model, the
-miss component, the detector noise, the tether, the pseudo-translation classes
+The checkpoint supplies what it supplies to `torchsx.merge`: the model,
+the detector noise, the tether, the pseudo-translation classes
 and the measurement settings. The Wilson surface is not among them: every
 batch solves it on its own observations (see [Intensity prior](#intensity-prior)),
 so the run starts from the Wilson fit to its data like any other. The options
 that define a new model
-(`--miss-frac`, `--detector-noise`, `--noise-terms`, `--tether`,
+(`--detector-noise`, `--noise-terms`, `--tether`,
 `--pseudo-translation`) are therefore refused with `--resume`; the input,
 measurement and training options work as in any run. The streams are given
 again and may be the same data, more of it, or other states.
@@ -334,7 +333,7 @@ them, and every hidden observation is read out from the encoding in which it
 is hidden. For every observation whose measurement it sees, the network reads
 its intensity relative to the mean of its reflection over the whole input, and
 the log of that mean. The scatter distribution is a mixture of four Gaussians in
-log scale, plus the miss component (`--miss-frac`). The detector term is
+log scale. The detector term is
 Poisson counting on the spot and the background estimate.
 
 ## Pseudo-translation
