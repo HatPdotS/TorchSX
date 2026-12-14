@@ -54,7 +54,7 @@ as files.
 
 | Format | Read by | Notes |
 | --- | --- | --- |
-| MTZ | TorchRef `MTZReader` | Column choice follows TorchRef's priority list; `--labels F=FP SIGF=SIGFP` (keys F, SIGF, I, SIGI) pins it. A count column labelled N, NOBS, N_OBS, NMEAS, MULT, MULTIPLICITY or REDUNDANCY gives the multiplicity; with Friedel mates apart, the sum of its (+) and (−) columns. |
+| MTZ | TorchRef `MTZReader` | Column choice follows TorchRef's priority list; `--labels F=FP SIGF=SIGFP` (keys F, SIGF, I, SIGI) pins it. A count column labelled N, NOBS, N_OBS, NMEAS, MULT, MULTIPLICITY or REDUNDANCY gives the multiplicity. A merge written with `--no-merge-friedel` carries `MULTIPLICITY(+)` and `MULTIPLICITY(-)`; since the mates are merged here, the multiplicity is their sum. |
 | CrystFEL `.hkl`, `.hkl1`, `.hkl2` | TorchRef `HKLReader` | The file has no cell or space group: `--cell`/`--spacegroup`, else those of the first MTZ or mmCIF input. `nmeas` gives the multiplicity. |
 | mmCIF structure factors | TorchRef `ReflectionCIFReader` | `_refln` amplitudes or intensities; cell and space group from the file. |
 
