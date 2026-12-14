@@ -316,24 +316,6 @@ class SplitLogGrid(Quadrature):
     def _bg_mean_offset(self, likelihood: DetectionLikelihood) -> float:
         return float(getattr(likelihood, "bg_mean_offset", 0.0) or 0.0)
 
-    def log_miss(self, likelihood: DetectionLikelihood, n_ph: Tensor,
-                 bg: Tensor, noise=None) -> Tensor:
-        """``log L(0)`` -- the same one the analytic tail already uses.
-
-        Reuses the cached grid, so the miss component costs nothing on top of
-        the marginal it is mixed with and cannot drift from it.  ``grid_params``
-        is ``no_grad`` and would silently detach a learned background, so that
-        case takes the differentiable base implementation instead (which in turn
-        refuses if the likelihood also carries a background-mean offset).
-        """
-        if bg.requires_grad:
-            if noise is not None:
-                raise NotImplementedError("detector noise with a learned background")
-            return super().log_miss(likelihood, n_ph, bg)
-        p = self.grid_params(n_ph, bg, self._sig_b2(likelihood, bg),
-                             self._bg_mean_offset(likelihood), noise)
-        return p["log_L0"] if noise is None else _l0_with_grad(p, noise)
-
     def marginalize_signal(
         self,
         scatter: ScatterModel,

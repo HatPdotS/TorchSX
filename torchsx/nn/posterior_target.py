@@ -65,8 +65,7 @@ def _all_nodes_kernel(objective, scatter, n_ph: Tensor, bg: Tensor) -> bool:
     """Whether ``accumulate`` can take every outer node in one fused pass.
 
     That kernel is the split-grid fixed-Gaussian mixture marginal of the
-    production model (with its optional miss component); anything else keeps
-    the node-by-node loop.
+    production model; anything else keeps the node-by-node loop.
     """
     if _NODE_LOOP or not n_ph.is_cuda or bg.requires_grad or bg.dtype != torch.float32:
         return False
@@ -550,11 +549,9 @@ class PosteriorMergeTarget(nn.Module):
             q, lik = objective.quadrature, objective.likelihood
             sig_b2 = q._sig_b2(lik, bg)
             p = q.grid_params(n_ph, bg, sig_b2, q._bg_mean_offset(lik), noise)
-            olog = getattr(objective, "outlier_logit", None)
             return posterior_node_sums(
-                base, scatter.mixture_obs(meta), objective.miss_logit, v_nodes, hkl_id,
-                n_ph, p, q.n_points, sig_b2=sig_b2, n_hkl=self.n_hkl, outlier_logit=olog,
-                log_out=objective.log_outlier(n_ph, bg) if olog is not None else None,
+                base, scatter.mixture_obs(meta), v_nodes, hkl_id,
+                n_ph, p, q.n_points, sig_b2=sig_b2, n_hkl=self.n_hkl,
                 noise=noise,
             )
 

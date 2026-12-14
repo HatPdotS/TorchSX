@@ -512,8 +512,8 @@ class AmortizedTrainer:
             if not prm.requires_grad:
                 continue
             (no_decay if prm.ndim <= 1 else decay).append(prm)
-        # the objective may carry its own scalars (the miss fraction); they are
-        # fitted with the network, undecayed.  The detector noise gets its own rate.
+        # the objective may carry its own parameters (detector noise); they are
+        # fitted with the network, undecayed, with detector noise on its own rate.
         noise_ids = {id(p) for p in (self.objective.detector_noise.parameters()
                                      if getattr(self.objective, "detector_noise", None) is not None else [])}
         noise = []
@@ -1021,7 +1021,7 @@ class AmortizedTrainer:
             self._best_state = {
                 k: v.detach().clone() for k, v in self.scale.state_dict().items()
             }
-            # the objective's own scalars (miss fraction) belong to the same snapshot
+            # the objective's own parameters (detector noise) belong to the same snapshot
             self._best_obj_state = {
                 k: v.detach().clone() for k, v in self.objective.state_dict().items()
             }
@@ -1100,16 +1100,10 @@ class AmortizedTrainer:
                                       else self.scale.features.phase_classes.definition()),
                 },
                 "splits": list(self.split_names or []),
-                # scatter family and miss component, so a merge rebuilds the
-                # SAME likelihood the network was fitted under
+                # scatter family, so a merge rebuilds the SAME likelihood the
+                # network was fitted under
                 "scatter": {
                     "n_components": int(self.scale.heads.n_components),
-                    "miss_logit": (None if getattr(self.objective, "miss_logit", None) is None
-                                   else float((getattr(self, "_best_obj_state", None) or {}).get(
-                                       "miss_logit", self.objective.miss_logit.detach()))),
-                    "outlier_logit": (None if getattr(self.objective, "outlier_logit", None) is None
-                                      else float((getattr(self, "_best_obj_state", None) or {}).get(
-                                          "outlier_logit", self.objective.outlier_logit.detach()))),
                 },
                 "detector_noise": self._detector_noise_record(),
                 "best_step": self.best_step,

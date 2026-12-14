@@ -764,7 +764,7 @@ def report_merge(res: dict, *, verbose: bool = True) -> None:
 #: these in a merge.
 DEFAULTS = dict(
     d_model=128, context_folds=5, ctx_layers=2, query_layers=1, n_heads=8, refine_geometry=True,
-    miss=0.03, outlier=0.0, inner_points=192,
+    inner_points=192,
     k_coarse=63, m_fine=257, n_sigma=24.0, max_halfwidth=12.0,
     wilson_degree=4, gauge_anchor="basis",
     # the sum-of-spots tether's terms (torchsx.merging.tether); with "gauge" the scale pins
@@ -1172,29 +1172,9 @@ def build_stack(bundle: PrepBundle, args, *, ckpt: dict | None = None,
     if quad and quad.get("kind") not in (None, "SplitLogGrid", _BG_MEAN_QUAD_KIND):
         raise SystemExit(f"checkpoint was trained with {quad['kind']}; these CLIs "
                          "support SplitLogGrid checkpoints only")
-    if ck:
-        # the checkpoint's miss logit is restored below; None means off
-        miss = 0.5 if rec(scat, "miss_logit") is not None else 0.0
-    else:
-        miss = (getattr(args, "miss_frac", None) if getattr(args, "miss_frac", None) is not None
-                else DEFAULTS["miss"])
-    if ck:
-        outlier = 0.5 if rec(scat, "outlier_logit") is not None else 0.0
-    else:
-        outlier = (getattr(args, "outlier_frac", None) if getattr(args, "outlier_frac", None) is not None
-                   else DEFAULTS["outlier"])
     obj = MarginalNLL(SplitLogGrid(n_points=int(n_points)).to(dev),
                       Poisson(bg_var_factor=float(bvf),
-                              bg_mean_offset=bg_mean_offset),
-                      miss_frac=float(miss), outlier_frac=float(outlier)).to(dev)
-    if scat.get("miss_logit") is not None and obj.miss_logit is not None:
-        with torch.no_grad():
-            obj.miss_logit.fill_(float(scat["miss_logit"]))
-        miss = float(obj.miss_logit.detach().sigmoid())
-    if scat.get("outlier_logit") is not None and obj.outlier_logit is not None:
-        with torch.no_grad():
-            obj.outlier_logit.fill_(float(scat["outlier_logit"]))
-        outlier = float(obj.outlier_logit.detach().sigmoid())
+                              bg_mean_offset=bg_mean_offset)).to(dev)
     # Learned detector noise: a checkpoint restores what it fitted; a new run
     # builds it from --detector-noise.  auto: one global B when preparation
     # replaced the declared gain by its calibration, whose estimate is biased
@@ -1271,7 +1251,7 @@ def build_stack(bundle: PrepBundle, args, *, ckpt: dict | None = None,
         prior=prior,
         bg_var_factor=float(bvf),
         bg_mean_offset=float(bg_mean_offset), inner_points=int(n_points),
-        miss=float(miss), outlier=float(outlier), detector_noise=noise_mode or "off",
+        detector_noise=noise_mode or "off",
         wilson_degree=wilson_degree, basis=basis,
         scatter_components=int(scale.heads.n_components),
     )
@@ -1279,8 +1259,7 @@ def build_stack(bundle: PrepBundle, args, *, ckpt: dict | None = None,
         print(f"intensity prior: {prior}", flush=True)
         print(f"stack: amortised scale, "
               f"{scale.heads.n_components}-component Gaussian mixture scatter, "
-              f"miss {miss:.3f}, " + (f"outlier {outlier:.4f}, " if outlier else "")
-              + f"SplitLogGrid({n_points}), "
+              f"SplitLogGrid({n_points}), "
               f"outer {settings['k_coarse']}/{settings['m_fine']} "
               f"n_sigma {settings['n_sigma']:g}, "
               f"Poisson(bg_var={bvf:.4f}"
