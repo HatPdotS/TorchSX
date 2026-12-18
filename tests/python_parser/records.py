@@ -256,7 +256,7 @@ def _parse_into_views(
             row[1] = vec[1] / 10.0
             row[2] = vec[2] / 10.0
         v["profile_rad"][crystal_idx] = p / 10.0
-        v["resolution"][crystal_idx] = 10.0 / r if r > 0 else 999.0
+        v["resolution"][crystal_idx] = 10.0 / r if r > 0 else float("nan")
         v["n_refl"][crystal_idx] = n_obs - obs_start
         v["image_id"][crystal_idx] = cur_image
         v["crystal_in_image"][crystal_idx] = crystal_in_image
