@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Features of the network
+
+- Features are standardised robustly (#49): each column by its mean and standard deviation after winsorising 0.1 % of each tail, a missing (non-finite) value reads as the mean, and every standardised value is clipped to ±10. A few absurd values, such as a crystal with a sentinel diffraction limit, no longer stretch the scale of the healthy rows or reach the network as thousand-sigma inputs that make the gradients non-finite. A warning names the columns, and for the per-crystal table the crystals, with missing or clipped values. On healthy data the features are unchanged.
+- A crystal whose stream gives no finite diffraction limit (`diffraction_resolution_limit = 0.00 nm^-1 or inf A`) has `resolution` NaN instead of 999 Å, from the stream parser and from the probixi database alike. The stream writer writes it back as `inf A`. Prepared stores that hold 999 Å need not be prepared again: the robust standardisation clips them.
+
 ## v0.3.0
 
 Checkpoints and prepared stores of 0.2.x load unchanged. Scripts may need changes (`-o` of `torchsx.merge`, `--merge-friedel`, `--miss-frac`), and merged values change.
