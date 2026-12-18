@@ -138,10 +138,10 @@ class ObsFeatureSpec(nn.Module):
     construction and stored as buffers, so a batch is never normalised against
     its own statistics (which would leak batch composition into the features).
 
-    The standardisation is robust (:func:`robust_stats`): a column is centred and
-    scaled by its winsorised mean and standard deviation, a missing
-    (non-finite) value reads as the centre, and every standardised value is clipped to
-    ``±Z_CLIP``.  One absurd value -- a crystal whose diffraction limit is a
+    The standardisation is robust (:func:`robust_stats`): a few extreme values
+    do not enter a column's mean and standard deviation, a missing
+    (non-finite) value reads as the mean, and every standardised value is
+    clipped to ``±Z_CLIP``.  One absurd value -- a crystal whose diffraction limit is a
     999 Å sentinel, a shot with no recorded photon energy -- can then neither
     stretch the scale of the healthy rows nor reach the network as a
     thousand-sigma input (#49).  ``_mean``/``_std`` (and ``_crys_mean``/
@@ -293,13 +293,12 @@ class ObsFeatureSpec(nn.Module):
             present = (prep.crystal_counts() if self._store is not None else
                        torch.bincount(oi.crystal_id, minlength=oi.n_crystals)) > 0
             rows = raw[present.to(raw.device)]
-            centre, scale, const = robust_stats(rows, self.WINSOR_Q, self.CONST_REL_TOL)
+            centre, scale, const = robust_stats(rows, self.CONST_REL_TOL)
             self._crys_mean.copy_(centre)
             self._crys_std.copy_(scale)
             self._crys_const.copy_(const)
-            self._report_extremes(
-                "per-crystal", self.crystal_features, rows, centre, scale, const,
-                ids=torch.nonzero(present, as_tuple=True)[0])
+            self._warn_clipped("per-crystal", self.crystal_features, rows,
+                               self._crys_mean, self._crys_std, self._crys_const)
         self._recompute_stats()
 
     #: A column whose spread is below this fraction of its own scale carries
@@ -310,10 +309,6 @@ class ObsFeatureSpec(nn.Module):
     #: healthy column (a Gaussian column reaches 10 sigma once in ~1e23 rows),
     #: well inside what the heads and the quadrature kernel stay finite on.
     Z_CLIP: float = 10.0
-
-    #: Each tail fraction winsorised before the spread of a column is taken,
-    #: so a few sentinel rows cannot inflate it (see :func:`robust_stats`).
-    WINSOR_Q: float = 1e-3
 
     #: Rows used to estimate the per-feature mean and std.  Full-dataset stats
     #: over ~1e8 observations buy nothing a 2 M sample does not already give.
@@ -351,12 +346,12 @@ class ObsFeatureSpec(nn.Module):
         # order 1e6 and a loss to match.  ``profile_rad`` is exactly constant
         # whenever integration fixes the profile radius, so this is not a
         # corner case.  ``robust_stats`` flags them.
-        centre, scale, const = robust_stats(cols, self.WINSOR_Q, self.CONST_REL_TOL)
-        self._mean.copy_(centre.to(self._mean.device))
-        self._std.copy_(scale.to(self._std.device))
-        self._const.copy_(const.to(self._const.device))
-        self._report_extremes("per-observation", self._stat_names, cols,
-                              centre, scale, const)
+        centre, scale, const = robust_stats(cols, self.CONST_REL_TOL)
+        self._mean.copy_(centre)
+        self._std.copy_(scale)
+        self._const.copy_(const)
+        self._warn_clipped("per-observation", self._stat_names, cols,
+                           self._mean, self._std, self._const)
         dropped = [n for n, c in zip(self._stat_names, const.tolist()) if c]
         if dropped and dropped != self._reported_const:
             self._reported_const = dropped
@@ -367,40 +362,16 @@ class ObsFeatureSpec(nn.Module):
                 RuntimeWarning, stacklevel=2,
             )
 
-    def _report_extremes(self, tier: str, names, rows: Tensor, centre: Tensor,
-                         scale: Tensor, const: Tensor, ids: Tensor | None = None) -> None:
-        """Warn about columns with missing values or values beyond ``±Z_CLIP``.
-
-        ``rows`` are the rows the statistics were taken over (for the
-        per-observation tier a sample).  With ``ids`` (the per-crystal table)
-        the warning names the first offending crystals.
-        """
+    def _warn_clipped(self, tier: str, names, rows: Tensor, centre: Tensor,
+                      scale: Tensor, const: Tensor) -> None:
+        """Name the columns with values beyond ``±Z_CLIP`` among ``rows``, the
+        rows the statistics were taken from (for observations, a sample)."""
         z = (rows - centre.to(rows.device)) / scale.to(rows.device)
-        notes = []
-        for j, name in enumerate(names):
-            if bool(const[j]):
-                continue
-            missing = ~torch.isfinite(rows[:, j])
-            far = torch.isfinite(z[:, j]) & (z[:, j].abs() > self.Z_CLIP)
-            n_miss, n_far = int(missing.sum()), int(far.sum())
-            if not (n_miss or n_far):
-                continue
-            parts = []
-            if n_miss:
-                parts.append(f"{n_miss} missing (read as the mean)")
-            if n_far:
-                worst = float(rows[:, j][far][z[:, j][far].abs().argmax()])
-                parts.append(f"{n_far} beyond ±{self.Z_CLIP:g} robust SD, clipped "
-                             f"(most extreme raw value {worst:.4g}; "
-                             f"mean {float(centre[j]):.4g}, scale {float(scale[j]):.4g})")
-            if ids is not None:
-                bad = ids.to(rows.device)[missing | far][:5].tolist()
-                parts.append(f"crystals {bad}{' ...' if n_miss + n_far > 5 else ''}")
-            notes.append(f"{name}: " + ", ".join(parts))
+        far = ((z.abs() > self.Z_CLIP) & ~const.to(rows.device)).sum(dim=0).tolist()
+        notes = [f"{n} ({k})" for n, k in zip(names, far) if k]
         if notes:
-            warnings.warn(f"ObsFeatureSpec ({tier} features" +
-                          (", in the statistics sample" if ids is None else "") +
-                          "): " + "; ".join(notes), RuntimeWarning, stacklevel=3)
+            warnings.warn(f"ObsFeatureSpec: {tier} features beyond ±{self.Z_CLIP:g} SD, "
+                          f"clipped: {', '.join(notes)}", RuntimeWarning, stacklevel=2)
 
     # ── raw channels ───────────────────────────────────────────────────
 
@@ -483,10 +454,9 @@ class ObsFeatureSpec(nn.Module):
         return self._standardise(x, self._mean[idx], self._std[idx], self._const[idx])
 
     def _standardise(self, x: Tensor, centre: Tensor, scale: Tensor, const: Tensor) -> Tensor:
-        """Robust z-score: missing reads as the centre, clipped to ``±Z_CLIP``."""
-        z = (x - centre) / scale
-        z = torch.nan_to_num(z, nan=0.0, posinf=self.Z_CLIP, neginf=-self.Z_CLIP)
-        return z.clamp(-self.Z_CLIP, self.Z_CLIP).masked_fill(const, 0.0)
+        """z-score clipped to ``±Z_CLIP``; a non-finite value reads as the mean."""
+        z = ((x - centre) / scale).clamp(-self.Z_CLIP, self.Z_CLIP)
+        return torch.where(torch.isfinite(x), z, 0.0).masked_fill(const, 0.0)
 
     # ── public ─────────────────────────────────────────────────────────
 
@@ -534,45 +504,32 @@ class ObsFeatureSpec(nn.Module):
 
 
 @torch.no_grad()
-def robust_stats(x: Tensor, q: float = 1e-3, rel_tol: float = 1e-6
-                 ) -> tuple[Tensor, Tensor, Tensor]:
+def robust_stats(x: Tensor, rel_tol: float = 1e-6) -> tuple[Tensor, Tensor, Tensor]:
     """Per column of ``x`` (rows, columns): ``(centre, scale, const)``.
 
-    Mean and standard deviation of the column winsorised at its ``q`` and
-    ``1 - q`` quantiles.  On healthy data these are the ordinary mean and
-    standard deviation; a handful of sentinel rows (a fraction below ``q``)
-    move neither.  Where the column is too short for ``q`` to trim a row, it is
-    winsorised at ``median ± 5 * 1.4826 MAD`` instead.  Non-finite entries are
-    missing and ignored.  ``const`` marks a column whose spread is at most
-    ``rel_tol`` of ``spread + |centre| + 1`` (or which has fewer than two finite
-    values); its scale is set to 1.
+    Mean and standard deviation of the finite values, clamped to
+    ``median ± 10 * 1.4826 MAD`` where that moves under 1 % of them: a few
+    sentinels (a 999 Å diffraction limit) neither shift nor stretch the
+    column, while a healthy, heavy-tailed or multimodal column keeps its
+    plain statistics.  ``const`` marks a column whose spread is at most
+    ``rel_tol`` of ``spread + |centre| + 1``; its scale is set to 1.
     """
-    x = x.float()
-    k = x.shape[1] if x.ndim == 2 else 0
-    centre, scale = torch.zeros(k), torch.ones(k)
-    const = torch.ones(k, dtype=torch.bool)
+    k = x.shape[1]
+    centre = torch.zeros(k, device=x.device)
+    scale = torch.ones(k, device=x.device)
+    const = torch.ones(k, dtype=torch.bool, device=x.device)
     for j in range(k):
-        v = x[:, j]
+        v = x[:, j].float()
         v = v[torch.isfinite(v)]
-        n = int(v.numel())
-        if n < 2:
-            if n:
-                centre[j] = v[0]
+        if v.numel() < 2:
             continue
-        s = v.sort().values
-        cut = int(q * (n - 1))
-        lo, hi = s[cut], s[(n - 1) - cut]
-        if cut == 0:                    # too few rows for the quantiles to trim any
-            med = s[(n - 1) // 2]
-            mad = 1.4826 * (v - med).abs().median()
-            if mad > 0:
-                lo, hi = torch.maximum(lo, med - 5.0 * mad), torch.minimum(hi, med + 5.0 * mad)
-        w = v.clamp(lo, hi)
-        mean, spread = w.mean(), w.std()
-        centre[j] = mean
-        if spread > rel_tol * (spread + mean.abs() + 1.0):
-            scale[j] = spread.clamp(min=1e-6)
-            const[j] = False
+        med = v.median()
+        mad = 1.4826 * (v - med).abs().median()
+        if mad > 0 and ((v - med).abs() > 10.0 * mad).float().mean() < 0.01:
+            v = v.clamp(med - 10.0 * mad, med + 10.0 * mad)
+        centre[j], spread = v.mean(), v.std()
+        if spread > rel_tol * (spread + centre[j].abs() + 1.0):
+            scale[j], const[j] = spread.clamp(min=1e-6), False
     return centre, scale, const
 
 
