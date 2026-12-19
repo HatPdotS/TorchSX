@@ -501,7 +501,9 @@ impl<'a> Parser<'a> {
             dst.extend_from_slice(&[(v[0] / 10.0) as f32, (v[1] / 10.0) as f32, (v[2] / 10.0) as f32]);
         }
         c.profile_rad.push((prof / 10.0) as f32);
-        c.resolution.push(if res_nm > 0.0 { 10.0 / res_nm } else { 999.0 } as f32);
+        // No finite limit ("0.00 nm^-1 or inf A") is missing data, not a
+        // 999 Å crystal: NaN, so a feature cannot read it as an extreme value.
+        c.resolution.push(if res_nm > 0.0 { 10.0 / res_nm } else { f64::NAN } as f32);
         c.n_refl.push((c.i.len() - self.obs_start) as i32);
         c.image_id.push(self.cur_image as i32);
         c.crystal_in_image.push(self.crystal_in_image);

@@ -207,7 +207,9 @@ predict_refine/det_shift x = ",
         out.extend_from_slice(b" y = ");
         fixed(out, w.det_shift_y[iid] as f64, 0, 3);
         out.extend_from_slice(b" mm\ndiffraction_resolution_limit = ");
+        // A missing limit (NaN) is written as CrystFEL writes it: "0.00 nm^-1 or inf A".
         let res_a = w.resolution[cid] as f64;
+        let res_a = if res_a.is_nan() { f64::INFINITY } else { res_a };
         fixed(out, if res_a > 0.0 { 10.0 / res_a } else { 0.0 }, 0, 2);
         out.extend_from_slice(b" nm^-1 or ");
         fixed(out, res_a, 0, 2);

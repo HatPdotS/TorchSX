@@ -275,8 +275,11 @@ class SFXStream:
 
     @property
     def d_min(self) -> float:
-        """Minimum d-spacing across all crystals (Å)."""
-        return self._core.resolution.min().item()
+        """Minimum d-spacing across all crystals (Å); crystals without a
+        diffraction limit (NaN) are skipped."""
+        res = self._core.resolution
+        res = res[torch.isfinite(res)]
+        return res.min().item() if res.numel() else float("nan")
 
     @property
     def geometry(self) -> Geometry | None:

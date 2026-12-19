@@ -46,9 +46,9 @@ from torchsx.measurement import MEASUREMENT_KEY, MeasurementSpec
 #: 1 Å⁻¹ = 10 nm⁻¹ (``probixi.io.writer.A_INV_TO_NM_INV``).
 _NM_INV_PER_A_INV = 10.0
 
-#: ``resolution`` fallback (Å) when a frame has no diffraction limit, matching
-#: the stream parser's sentinel.
-_NO_RESOLUTION = 999.0
+#: ``resolution`` (Å) when a frame has no diffraction limit: missing, as the
+#: stream parser has it, not a 999 Å sentinel a feature would read as extreme.
+_NO_RESOLUTION = float("nan")
 #: newest probixi database schema this reader understands
 SUPPORTED_DB_SCHEMA = 1
 
@@ -379,9 +379,7 @@ def load_duckdb(
         for col, name, dtype, fill in _IMAGE_EXTRA if col in images
     }
     if "peak_resolution_nm_inv" in images:
-        # NaN rather than the 999 Å sentinel: a feature, not a cut
-        image_extra["peak_resolution"] = _d_spacing(_tensor(images, "peak_resolution_nm_inv"),
-                                                    none=float("nan"))
+        image_extra["peak_resolution"] = _d_spacing(_tensor(images, "peak_resolution_nm_inv"))
     core = core.with_columns("image", **image_extra)
     core = core.with_columns("obs", **{
         name: _tensor(refl, col, dtype, fill) for col, name, dtype, fill in obs_extra

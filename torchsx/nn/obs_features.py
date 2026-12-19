@@ -137,6 +137,15 @@ class ObsFeatureSpec(nn.Module):
     Normalisation statistics are computed once over the full dataset at
     construction and stored as buffers, so a batch is never normalised against
     its own statistics (which would leak batch composition into the features).
+
+    The standardisation is robust (:func:`robust_stats`): a few extreme values
+    do not enter a column's mean and standard deviation, a missing
+    (non-finite) value reads as the mean, and every standardised value is
+    clipped to ``±Z_CLIP``.  One absurd value -- a crystal whose diffraction limit is a
+    999 Å sentinel, a shot with no recorded photon energy -- can then neither
+    stretch the scale of the healthy rows nor reach the network as a
+    thousand-sigma input (#49).  ``_mean``/``_std`` (and ``_crys_mean``/
+    ``_crys_std``) hold that centre and scale.
     """
 
     def __init__(
@@ -284,19 +293,22 @@ class ObsFeatureSpec(nn.Module):
             present = (prep.crystal_counts() if self._store is not None else
                        torch.bincount(oi.crystal_id, minlength=oi.n_crystals)) > 0
             rows = raw[present.to(raw.device)]
-            mean = rows.mean(dim=0)
-            std = rows.std(dim=0) if rows.shape[0] > 1 else torch.zeros(n_cf)
-            scale = std.abs() + mean.abs() + 1.0
-            const = std <= self.CONST_REL_TOL * scale
-            self._crys_mean.copy_(mean)
-            self._crys_std.copy_(torch.where(const, torch.ones_like(std),
-                                             std.clamp(min=1e-6)))
+            centre, scale, const = robust_stats(rows, self.CONST_REL_TOL)
+            self._crys_mean.copy_(centre)
+            self._crys_std.copy_(scale)
             self._crys_const.copy_(const)
+            self._warn_clipped("per-crystal", self.crystal_features, rows,
+                               self._crys_mean, self._crys_std, self._crys_const)
         self._recompute_stats()
 
     #: A column whose spread is below this fraction of its own scale carries
     #: no information and is treated as constant.
     CONST_REL_TOL: float = 1e-6
+
+    #: Standardised features are clipped to ``±Z_CLIP``.  Far outside any
+    #: healthy column (a Gaussian column reaches 10 sigma once in ~1e23 rows),
+    #: well inside what the heads and the quadrature kernel stay finite on.
+    Z_CLIP: float = 10.0
 
     #: Rows used to estimate the per-feature mean and std.  Full-dataset stats
     #: over ~1e8 observations buy nothing a 2 M sample does not already give.
@@ -326,21 +338,20 @@ class ObsFeatureSpec(nn.Module):
                 meta_s = meta_s.gather(idx.to(meta_s.hkl_idx.device))
         meta_s = meta_s.to(self._I.device)
         full = self._raw_columns(meta_s, self._stat_names)
-        mean = torch.stack([full[k].mean() for k in self._stat_names])
-        raw_std = torch.stack([full[k].std() for k in self._stat_names])
+        cols = torch.stack([full[k].float() for k in self._stat_names], dim=1)
 
         # Near-constant columns must be zeroed, not standardised.  Dividing by
         # a std of ~0 amplifies float noise without limit: a ``beam_energy``
         # with essentially no spread, normalised, gives feature values of
         # order 1e6 and a loss to match.  ``profile_rad`` is exactly constant
         # whenever integration fixes the profile radius, so this is not a
-        # corner case.
-        scale = raw_std.abs() + mean.abs() + 1.0
-        const = raw_std <= self.CONST_REL_TOL * scale
-        self._mean.copy_(mean)
-        self._std.copy_(torch.where(const, torch.ones_like(raw_std),
-                                    raw_std.clamp(min=1e-6)))
+        # corner case.  ``robust_stats`` flags them.
+        centre, scale, const = robust_stats(cols, self.CONST_REL_TOL)
+        self._mean.copy_(centre)
+        self._std.copy_(scale)
         self._const.copy_(const)
+        self._warn_clipped("per-observation", self._stat_names, cols,
+                           self._mean, self._std, self._const)
         dropped = [n for n, c in zip(self._stat_names, const.tolist()) if c]
         if dropped and dropped != self._reported_const:
             self._reported_const = dropped
@@ -350,6 +361,17 @@ class ObsFeatureSpec(nn.Module):
                 f"emitted as zeros rather than standardised.",
                 RuntimeWarning, stacklevel=2,
             )
+
+    def _warn_clipped(self, tier: str, names, rows: Tensor, centre: Tensor,
+                      scale: Tensor, const: Tensor) -> None:
+        """Name the columns with values beyond ``±Z_CLIP`` among ``rows``, the
+        rows the statistics were taken from (for observations, a sample)."""
+        z = (rows - centre.to(rows.device)) / scale.to(rows.device)
+        far = ((z.abs() > self.Z_CLIP) & ~const.to(rows.device)).sum(dim=0).tolist()
+        notes = [f"{n} ({k})" for n, k in zip(names, far) if k]
+        if notes:
+            warnings.warn(f"ObsFeatureSpec: {tier} features beyond ±{self.Z_CLIP:g} SD, "
+                          f"clipped: {', '.join(notes)}", RuntimeWarning, stacklevel=2)
 
     # ── raw channels ───────────────────────────────────────────────────
 
@@ -429,8 +451,12 @@ class ObsFeatureSpec(nn.Module):
         cols = self._raw_columns(meta, names)
         idx = [self._stat_names.index(k) for k in names]
         x = torch.stack([cols[k] for k in names], dim=-1)
-        out = (x - self._mean[idx]) / self._std[idx]
-        return out.masked_fill(self._const[idx], 0.0)
+        return self._standardise(x, self._mean[idx], self._std[idx], self._const[idx])
+
+    def _standardise(self, x: Tensor, centre: Tensor, scale: Tensor, const: Tensor) -> Tensor:
+        """z-score clipped to ``±Z_CLIP``; a non-finite value reads as the mean."""
+        z = ((x - centre) / scale).clamp(-self.Z_CLIP, self.Z_CLIP)
+        return torch.where(torch.isfinite(x), z, 0.0).masked_fill(const, 0.0)
 
     # ── public ─────────────────────────────────────────────────────────
 
@@ -461,8 +487,8 @@ class ObsFeatureSpec(nn.Module):
 
     def crystal_matrix(self) -> Tensor:
         """``(n_crystals, n_crystal)`` standardised per-crystal table."""
-        x = (self._crys_raw - self._crys_mean) / self._crys_std
-        return x.masked_fill(self._crys_const, 0.0)
+        return self._standardise(self._crys_raw, self._crys_mean, self._crys_std,
+                                 self._crys_const)
 
     def build(self, meta: ObsInfo) -> tuple[Tensor, Tensor, Tensor]:
         """``meta`` (sliced or gathered) → ``(x_self, x_ctx, x_crys)``, all normalised.
@@ -475,6 +501,36 @@ class ObsFeatureSpec(nn.Module):
             raise ValueError("ObsFeatureSpec.build needs ObsInfo.obs_id")
         x_ctx = self._matrix(meta, self.context_features)
         return self._matrix(meta, self.self_features), x_ctx, self.crystal_matrix()
+
+
+@torch.no_grad()
+def robust_stats(x: Tensor, rel_tol: float = 1e-6) -> tuple[Tensor, Tensor, Tensor]:
+    """Per column of ``x`` (rows, columns): ``(centre, scale, const)``.
+
+    Mean and standard deviation of the finite values, clamped to
+    ``median ± 10 * 1.4826 MAD`` where that moves under 1 % of them: a few
+    sentinels (a 999 Å diffraction limit) neither shift nor stretch the
+    column, while a healthy, heavy-tailed or multimodal column keeps its
+    plain statistics.  ``const`` marks a column whose spread is at most
+    ``rel_tol`` of ``spread + |centre| + 1``; its scale is set to 1.
+    """
+    k = x.shape[1]
+    centre = torch.zeros(k, device=x.device)
+    scale = torch.ones(k, device=x.device)
+    const = torch.ones(k, dtype=torch.bool, device=x.device)
+    for j in range(k):
+        v = x[:, j].float()
+        v = v[torch.isfinite(v)]
+        if v.numel() < 2:
+            continue
+        med = v.median()
+        mad = 1.4826 * (v - med).abs().median()
+        if mad > 0 and ((v - med).abs() > 10.0 * mad).float().mean() < 0.01:
+            v = v.clamp(med - 10.0 * mad, med + 10.0 * mad)
+        centre[j], spread = v.mean(), v.std()
+        if spread > rel_tol * (spread + centre[j].abs() + 1.0):
+            scale[j], const[j] = spread.clamp(min=1e-6), False
+    return centre, scale, const
 
 
 def _or_zeros(t: Tensor | None, meta: ObsInfo) -> Tensor:
