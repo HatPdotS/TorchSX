@@ -2,7 +2,10 @@
 
 `torchsx.train` trains the scaling network on one or more streams and merges
 them with it. `torchsx.merge` merges streams with an already trained network.
-Both take the same input and measurement options.
+Both take the same input and measurement options. See
+[How TorchSX works](how_it_works.md),
+[The Wilson prior and prior shrinkage](prior_and_shrinkage.md),
+[Evaluating merges](evaluation.md) and [FAQ](faq.md).
 
 ## torchsx.train
 
@@ -15,7 +18,7 @@ torchsx.train --split NAME=PATH --split NAME=PATH --spacegroup SG -o RUN [option
 
 | Option | Default | |
 |---|---|---|
-| `STREAM` | | CrystFEL `.stream`, a prepared `.sfx`, or a probixi `.duckdb` run (see [probixi input](#probixi-input)). Several streams form one data set. |
+| `STREAM` | | [CrystFEL](datasources/crystfel.md) `.stream`, a prepared `.sfx`, or a [probixi](datasources/probixi.md) `.duckdb` run (see [Data sources](datasources/index.md)). Several streams form one data set. |
 | `--split NAME=PATH` | | A stream of the state `NAME`; repeatable. Streams of the same name form one state, and `PATH` may be a quoted glob pattern. Each state is merged on its own. |
 | `--split-file FILE` | | States for the frames of the streams (see [States](#states)). |
 | `--unassigned` | `train` | Patterns `--split-file` assigns to no state: `train` on them without merging them, `drop` them from both, or refuse the input with `error`. |
@@ -85,7 +88,7 @@ torchsx.train --split NAME=PATH --split NAME=PATH --spacegroup SG -o RUN [option
    the halves.
 
 The halves share the network. For independent merges, train two runs on
-disjoint sets of patterns.
+disjoint sets of patterns (see [Evaluating merges](evaluation.md#internal-halves-versus-independent-halves)).
 
 ### Continuing a run
 
@@ -220,32 +223,11 @@ training: the reflection list, the gain calibration and the start values.
 
 ## probixi input
 
-A probixi database carries what a stream cannot, and its presence switches
-this on; a checkpoint keeps what it was trained with:
-
-- the integration radii and gain of the run, from its `integration` and
-  `calibration` tables; the calibration's probixi version, schema version and
-  noise-model settings are recorded as provenance, and a database whose schema
-  is newer than this TorchSX supports is refused;
-- every predicted reflection, including the disks the stream writer drops
-  because the mask, the frame edge or a neighbouring disk clipped them, with
-  the background summed over the pixels actually integrated (`n_pixels`),
-  which the scale network also sees;
-- the noise model's background under each disk (`background_model`) in place
-  of the annulus mean, with its measured variance in place of the ring's
-  Poisson law and no mean correction; the intensity is re-referenced so that
-  intensity plus background stays the measured count;
-- the run's per-crystal diagnostics in the network's crystal head: the frame's
-  fluence scale, enrichment, bright and indexed peak counts, the indexing
-  rmsd, mosaicity, profile radius and peak resolution;
-- when the frames' photon energies differ, the Ewald offsets at each image's
-  own wavelength rather than the median one.
-
-Without `--dmin`, a probixi database is cut at the 10th percentile of its
-crystals' diffraction limits, so shells with no signal do not enter the merge
-or its statistics.
-
-A custom-split file names a database's frames as CrystFEL does, `filename //event`.
+A probixi `.duckdb` run carries per-disk pixel counts (`n_pixels`), clipped
+disks, noise-model backgrounds and variances, per-crystal diagnostics,
+per-frame photon energies, and a default `--dmin` at the 10th percentile of
+the crystals' diffraction limits. See [probixi (`.duckdb`)](datasources/probixi.md)
+for the full specification and unit mapping.
 
 ## Gain
 
@@ -298,7 +280,8 @@ The flat prior, `--prior none`, was removed in 0.2.4: its posterior has no
 upper bound, so for weak reflections it could run off the top of the finite
 integration grid ([#24](https://github.com/HatPdotS/TorchSX/issues/24)). The
 Wilson prior closes the posterior off and is not affected. `torchsx.merge` refuses
-a checkpoint trained with it; retrain, or merge it with torchsx 0.2.3.
+a checkpoint trained with it; retrain, or merge it with torchsx 0.2.3. See
+[The Wilson prior and prior shrinkage](prior_and_shrinkage.md).
 
 ## Sum-of-spots tether
 
@@ -339,6 +322,8 @@ its intensity relative to the mean of its reflection over the whole input, and
 the log of that mean. The scatter distribution is a mixture of four Gaussians in
 log scale. The detector term is
 Poisson counting on the spot and the background estimate.
+
+See [How TorchSX works](how_it_works.md).
 
 ## Pseudo-translation
 

@@ -51,8 +51,9 @@ that correlation.
   from their geometry and the rest of the crystal. On the way it corrects the
   crystal's orientation and photon energy.
 - **Merges by posterior, not by averaging.** Each reflection's intensity is
-  integrated out under a Wilson prior. `F-obs` and `SIGF-obs` are the mean and
-  standard deviation of the posterior of |F| given all its observations.
+  integrated out under an empirical-Bayes Wilson prior. `F-obs` and `SIGF-obs`
+  are the mean and standard deviation of the posterior of |F| given all its
+  observations.
 - **Cannot see light or dark.** The scale network is never given a state,
   delay or timepoint, so it cannot absorb a difference signal. One network
   serves all states, and each state is merged on its own.
@@ -69,6 +70,20 @@ development: if something behaves unexpectedly, please open an issue on GitHub.
 
 The output works with any refinement or map program. Refinement and difference
 maps in this repo were done with [TorchRef](https://github.com/HatPdotS/TorchRef)<sup>[2](#references)</sup>.
+
+## Documentation
+
+The documentation lives in `docs/` and builds as a Sphinx site (`pip install -e ".[docs]"` and `make -C docs html`):
+
+- [Getting started](https://github.com/HatPdotS/TorchSX/blob/master/docs/getting_started.md) — installation, quick start, output MTZ columns, multi-state runs and resuming.
+- [How TorchSX works](https://github.com/HatPdotS/TorchSX/blob/master/docs/how_it_works.md) — generative model, fold transformer, comparison with Partialator and Careless, and the sum-of-spots tether.
+- [The Wilson prior and prior shrinkage](https://github.com/HatPdotS/TorchSX/blob/master/docs/prior_and_shrinkage.md) — what the prior is, when shrinkage occurs, and its effects on CC<sub>1/2</sub>, calibration, ΔF and R<sub>free</sub>.
+- [Evaluating merges and diagnostics](https://github.com/HatPdotS/TorchSX/blob/master/docs/evaluation.md) — internal vs independent halves, run logs and downstream checks.
+- [Data sources](https://github.com/HatPdotS/TorchSX/blob/master/docs/datasources/index.md) — input requirements, [CrystFEL (`.stream`)](https://github.com/HatPdotS/TorchSX/blob/master/docs/datasources/crystfel.md) and [probixi (`.duckdb`)](https://github.com/HatPdotS/TorchSX/blob/master/docs/datasources/probixi.md).
+- [FAQ](https://github.com/HatPdotS/TorchSX/blob/master/docs/faq.md) — practical questions on `ambigator`, dataset size, gain, memory and caches.
+- [Command-line reference](https://github.com/HatPdotS/TorchSX/blob/master/docs/cli.md) — all options for `torchsx.train` and `torchsx.merge`, states, `probixi` input, gain and caching.
+- [Merge statistics](https://github.com/HatPdotS/TorchSX/blob/master/docs/merge_stats.md) — `torchsx.merge-stats`.
+- [Raw observation plots](https://github.com/HatPdotS/TorchSX/blob/master/docs/stats.md) — `torchsx.observation-stats`.
 
 ## Install
 
@@ -108,7 +123,7 @@ run/
 ├── merged.mtz              merged amplitudes from all crystals
 ├── merged_half1.mtz        the same from one half of the crystals
 ├── merged_half2.mtz        ... and from the other half
-├── merged.metrics.json     in-run precision: CC1/2 and R_split between the two halves
+├── merged.metrics.json     in-run precision: CC1/2 and R_split between the halves
 ├── best.pt                 the network at the lowest validation loss; it made the merges
 ├── last.pt                 the network at the end of training
 ├── prepared/               the prepared observations on disk, reused by later runs on the same input
@@ -177,9 +192,9 @@ penalised for it where they do not; a wider scatter costs likelihood, so
 agreement cannot be bought by widening it. The integrals over I_h and ε_j run
 in Triton kernels that never hold the full integrand in memory.
 
-The [command-line reference](https://github.com/HatPdotS/TorchSX/blob/master/docs/cli.md#model)
-describes the model, the tether and the pseudo-translation search in more
-detail.
+See [How TorchSX works](https://github.com/HatPdotS/TorchSX/blob/master/docs/how_it_works.md)
+and [The Wilson prior and prior shrinkage](https://github.com/HatPdotS/TorchSX/blob/master/docs/prior_and_shrinkage.md)
+for the model and prior in detail.
 
 ## Other commands
 

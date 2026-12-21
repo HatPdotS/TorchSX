@@ -48,7 +48,7 @@ another directory.
 The two halves of one run are merged with the same network, so their CC1/2 and R_split
 and the differences between their states measure the precision within the run. For
 independent halves, train two runs on disjoint sets of patterns and give their merges
-as files.
+as files (see [Evaluating merges](evaluation.md#internal-halves-versus-independent-halves)).
 
 ## Inputs
 
@@ -129,7 +129,8 @@ signal itself is taken out too.
 A step between neighbouring reflections is not a smooth trend and stays in. Where a
 merge returns prior amplitudes and the intensities are their squares, centric and
 acentric reflections differ by about a fifth, and the flat CC1/2 of halves that agree
-to a few percent stays above zero.
+to a few percent stays above zero. See
+[The Wilson prior and prior shrinkage](prior_and_shrinkage.md).
 
 R_split has this one definition throughout torchsx: the training log, the
 `STEM.metrics.json` of an export and this command.
