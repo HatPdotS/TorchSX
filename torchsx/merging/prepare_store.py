@@ -270,6 +270,7 @@ class StoreBuilder:
         self.geometry = None
         self._specs = []
         self.has_sigma: bool | None = None
+        self._shadow_mask = None
         #: where the integer steps run
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.clock = _Clock()
@@ -564,6 +565,11 @@ class StoreBuilder:
         h = to_valid[torch.searchsorted(keys, hkl_key(hkl.to(dev)))]
         _, valid = _validity(_field(raw, "I").to(dev), _field(raw, "background").to(dev),
                              _field(raw, "sigma").to(dev) if self.has_sigma else None)
+        if self._shadow_mask is not None and not self._shadow_mask.is_empty:
+            keep_s = self._shadow_mask.keep(
+                raw["panel_id"], raw["fs"], raw["ss"]
+            ).to(dev)
+            valid = valid & keep_s
         rows = torch.nonzero((h >= 0) & valid, as_tuple=True)[0]
         local = self._local(sel).to(dev)[rows]
         h = h[rows]
@@ -586,6 +592,8 @@ class StoreBuilder:
             h = inp.in_range[torch.searchsorted(inp.refl.keys, hkl_key(hkl))]
             _, valid = _validity(_field(raw, "I"), _field(raw, "background"),
                                  _field(raw, "sigma") if self.has_sigma else None)
+            if self._shadow_mask is not None and not self._shadow_mask.is_empty:
+                valid = valid & self._shadow_mask.keep(raw["panel_id"], raw["fs"], raw["ss"])
             rows = torch.nonzero(h & valid, as_tuple=True)[0]
             rc = sel[self._local(sel)[rows]]
             off, _ = ewald_rows(torch.from_numpy(raw["observed"])[rows].float(),
@@ -646,14 +654,77 @@ class StoreBuilder:
 
         sk = self.skeleton()
         n_crystals = len(self.logical)
+        unique_hkl = key_hkl(keys)
+        median_cell = sk.cell.median(dim=0).values
+        d_all = get_d_spacing(unique_hkl.float(), median_cell)
+
+        # ── detector shadow / dead-patch precleaning (scale-invariant) ──
+        from torchsx.merging.hkl.detector_mask import (
+            DetectorShadowAccumulator,
+            resolve_detector_shadow_filter,
+            shell_edges_from_hkl,
+        )
+
+        self._shadow_mask = None
+        if resolve_detector_shadow_filter(config.detector_shadow_filter, spec):
+            edges = shell_edges_from_hkl(d_all, kept_count)
+            acc = DetectorShadowAccumulator(edges)
+            # Map each input's key directly to its position in `keys` (or -1 if outside cut/unseen).
+            inp_to_key = []
+            for inp in self.inputs:
+                at = torch.searchsorted(keys, inp.refl.keys).clamp(max=len(keys) - 1)
+                found = (keys[at] == inp.refl.keys) & inp.in_range
+                inp_to_key.append(torch.where(found, at, torch.full_like(at, -1)))
+            for _, sel, inp, hkl, raw in self._logical_blocks():
+                k_map = inp_to_key[self.inputs.index(inp)]
+                ki = k_map[torch.searchsorted(inp.refl.keys, hkl_key(hkl))]
+                _, valid_obs = _validity(_field(raw, "I"), _field(raw, "background"),
+                                         _field(raw, "sigma") if self.has_sigma else None)
+                m = (ki >= 0) & valid_obs
+                if m.any():
+                    rows_m = torch.nonzero(m, as_tuple=True)[0]
+                    rows_np = rows_m.numpy()
+                    acc.add(
+                        raw["I"][rows_np],
+                        d_all[ki[rows_m]],
+                        raw["panel_id"][rows_np],
+                        raw["fs"][rows_np],
+                        raw["ss"][rows_np],
+                    )
+                self.clock.lap("shadow scan")
+            shadow_mask = acc.finalize()
+            if not shadow_mask.is_empty:
+                self._shadow_mask = shadow_mask
+                print(f"  {shadow_mask.summary()}", flush=True)
+                drop_kept = torch.zeros_like(kept_count)
+                drop_pos = torch.zeros_like(pos)
+                for _, sel, inp, hkl, raw in self._logical_blocks():
+                    k_map = inp_to_key[self.inputs.index(inp)]
+                    ki = k_map[torch.searchsorted(inp.refl.keys, hkl_key(hkl))]
+                    I_raw = _field(raw, "I")
+                    _, valid_obs = _validity(I_raw, _field(raw, "background"),
+                                             _field(raw, "sigma") if self.has_sigma else None)
+                    keep_s = shadow_mask.keep(raw["panel_id"], raw["fs"], raw["ss"])
+                    dropped = (ki >= 0) & valid_obs & (~keep_s)
+                    if dropped.any():
+                        ki_d = ki[dropped]
+                        drop_kept += torch.bincount(ki_d, minlength=len(keys))
+                        drop_pos += torch.bincount(ki_d[I_raw[dropped] > 0], minlength=len(keys))
+                    self.clock.lap("shadow recount")
+                kept_count = kept_count - drop_kept
+                pos = pos - drop_pos
+                surv = kept_count > 0
+                if not bool(surv.any()):
+                    raise ValueError("No valid observations remain after detector shadow filtering")
+                keys, kept_count, pos = keys[surv], kept_count[surv], pos[surv]
+                unique_hkl, d_all = unique_hkl[surv], d_all[surv]
+            self.clock.report("shadow filter")
+
         k0 = ewald_k0(sk.beam_energy)
         gain = resolve_gain(sk, spec, resolved_measurement, config, noise,
                             lambda: self._calibration_sample(k0, config.per_image_k0))
         self.clock.report("gain")
 
-        unique_hkl = key_hkl(keys)
-        median_cell = sk.cell.median(dim=0).values
-        d_all = get_d_spacing(unique_hkl.float(), median_cell)
         valid = pos >= config.min_obs
         n_valid = int(valid.sum())
         if n_valid == 0:

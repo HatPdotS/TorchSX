@@ -99,6 +99,11 @@ def add_data_args(p: argparse.ArgumentParser) -> None:
                    help="keep Friedel mates apart and write (+)/(-) columns. "
                         "Default: the checkpoint recipe, then mates merged "
                         "into a single reflection.")
+    p.add_argument("--detector-shadow-filter", action=argparse.BooleanOptionalAction,
+                   default=None,
+                   help="remove observations in shadowed/dead detector tiles during "
+                        "preparation. Default: checkpoint recipe, else enabled for "
+                        "CrystFEL streams and off for other sources (e.g. probixi).")
 
 
 from torchsx.measurement import (parse_gain, parse_radii, GAIN_POLICY_VERSION,
@@ -294,6 +299,8 @@ def load_prep(args, *, recipe_defaults: dict | None = None, verbose: bool = True
 
     sources = [path for _, path in splits]
     try:
+        from torchsx.merging.hkl.detector_mask import resolve_detector_shadow_filter
+
         specs = [inspect_source(path) for path in sources]
         measurement = combine_measurements(specs)
         # a probixi database switches on what it records; a checkpoint keeps its recipe
@@ -302,6 +309,13 @@ def load_prep(args, *, recipe_defaults: dict | None = None, verbose: bool = True
         background = d.get("background") or ("model" if auto else "annulus")
         per_frame = auto and dict(measurement.provenance).get("photon_energy") == "per-frame"
         per_image_k0 = bool(d.get("per_image_k0") if d else per_frame)
+        explicit_shadow = getattr(args, "detector_shadow_filter", None)
+        if explicit_shadow is not None:
+            detector_shadow_filter = bool(explicit_shadow)
+        elif "detector_shadow_filter" in d:
+            detector_shadow_filter = bool(d["detector_shadow_filter"])
+        else:
+            detector_shadow_filter = resolve_detector_shadow_filter("auto", measurement)
         resolved = resolve_measurement(measurement, radii=args.int_radius,
                                        gain=args.gain, defaults=d)
         explicit_rings = args.int_radius is not None or d.get("radii") is not None
@@ -314,6 +328,7 @@ def load_prep(args, *, recipe_defaults: dict | None = None, verbose: bool = True
             signature["gain_tolerance"] = DEFAULT_GAIN_TOLERANCE
         signature.update(radii=list(radii), gain=gain, disk_size=disk_size, background=background,
                          per_image_k0=per_image_k0,
+                         detector_shadow_filter=detector_shadow_filter,
                          measurement={"source": measurement.to_dict() if measurement else None,
                                       "resolved": resolved.to_dict()},
                          source_files=[_stamp(path) for _, path in splits])
@@ -393,13 +408,15 @@ def load_prep(args, *, recipe_defaults: dict | None = None, verbose: bool = True
                    else noise.n_peak / noise.n_bg)
             recipe.update(_recipe(args, d, splits, d_min, builder.spacegroup or spacegroup,
                                   merge_friedel, gain, radii, noise, resolved, measurement,
-                                  disk_size, background, per_image_k0))
+                                  disk_size, background, per_image_k0,
+                                  detector_shadow_filter=detector_shadow_filter))
             meta_out.update({"signature": signature, "recipe": recipe, "bg_var_factor": bvf})
             return meta_out
 
         prep = builder.finish(
             cache, config=MergeConfig(gain=gain, disk_size=disk_size, background=background,
-                                      per_image_k0=per_image_k0),
+                                      per_image_k0=per_image_k0,
+                                      detector_shadow_filter=detector_shadow_filter),
             noise=noise, resolved_measurement=resolved, meta=store_meta)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
@@ -417,7 +434,7 @@ def load_prep(args, *, recipe_defaults: dict | None = None, verbose: bool = True
 
 def _recipe(args, d, splits, d_min, spacegroup, merge_friedel, gain, radii, noise,
             resolved, measurement, disk_size="nominal", background="annulus",
-            per_image_k0=False) -> dict:
+            per_image_k0=False, *, detector_shadow_filter=False) -> dict:
     """What the prepared data was made with, for the checkpoint and the merge."""
     recipe = {"d_min": float(d_min), "d_max": float(args.dmax),
               "spacegroup": spacegroup or "P 1",
@@ -428,6 +445,7 @@ def _recipe(args, d, splits, d_min, spacegroup, merge_friedel, gain, radii, nois
               "merge_friedel": merge_friedel,
               "disk_size": disk_size, "background": background,
               "per_image_k0": per_image_k0,
+              "detector_shadow_filter": bool(detector_shadow_filter),
               "measurement": {**resolved.to_dict(), "gain_adu_per_photon": noise.gain,
                               "n_peak": noise.n_peak, "n_bg": noise.n_bg,
                               "gain_selection": noise.gain_selection,

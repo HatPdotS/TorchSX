@@ -35,6 +35,13 @@ class MergeConfig:
         background model, probixi's ``background_model``).
     per_image_k0
         Ewald offsets at each image's own wavelength instead of the median.
+    detector_shadow_filter
+        Drop observations landing in localised detector tiles whose
+        non-positive intensity fraction matches an unmasked shadow or dead
+        patch relative to the same resolution shell.  ``"auto"`` (default)
+        enables this filter for CrystFEL sources (``producer == "crystfel"``)
+        and leaves it off for other sources (such as probixi); pass ``True``
+        or ``False`` to override.
     """
 
     min_obs: int = 0
@@ -44,3 +51,4 @@ class MergeConfig:
     disk_size: str = "nominal"
     background: str = "annulus"
     per_image_k0: bool = False
+    detector_shadow_filter: bool | str = "auto"
