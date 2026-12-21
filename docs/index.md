@@ -12,15 +12,19 @@ merges each reflection by numerical posterior integration under a Wilson prior.
 The outputs are merged MTZ files carrying posterior amplitudes and their
 uncertainties, ready for refinement or difference-map calculation.
 
-![TorchSX overview: fold transformer scale model and tubulin difference-map comparison](../assets/readme-tubulin-overview.webp)
+![TorchSX overview: raw reflection scatter, amortized latent-scale merging (ALSM), and tubulin light-minus-dark difference maps](../assets/torchsx-overview.webp)
 
-*Top: a fold transformer reads each crystal's observations together (geometry,
-intensity, uncertainty and observed scale for visible peers; geometry only for
-the masked fold being predicted) and outputs a scale $K$ and a four-component
-log-space scatter distribution for each observation. Bottom: light-minus-dark
-difference maps of azo-combretastatin unbinding from tubulin (1 ns, Wranik et
-al., 2023) against images per state, scored as $\sqrt{\mathrm{CC}}$ between
-two independently trained merges of disjoint images.*
+*Overview of amortized latent-scale merging (ALSM) in TorchSX. **(1)** Raw
+observations of a single reflection span orders of magnitude across crystals,
+with a skewed distribution that a constant-scale model cannot reproduce.
+**(2)** A shared scale network predicts a scale $K$ and an asymmetric
+log-space scatter distribution for each observation from its crystal context
+with the observation's own intensity masked; each observation's likelihood is
+integrated against detection noise and combined with a Wilson prior to yield
+the reflection's posterior and marginal likelihood. **(3)** Light-minus-dark
+difference maps of azo-combretastatin unbinding from tubulin (all 62,000 images
+per state, $\pm 3\text{–}6\sigma$) and correlation with true $\Delta F$ against
+images per state.*
 
 ## Guides
 
