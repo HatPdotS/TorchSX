@@ -5,12 +5,12 @@ hide-toc: true
 # TorchSX
 
 TorchSX is a PyTorch library for scaling and merging serial crystallography data.
-Instead of fitting a few scale parameters per crystal and averaging, it trains a
-shared neural network to predict a scale and an asymmetric scatter distribution
-for every observation from the other observations on the same crystal, and
-merges each reflection by numerical posterior integration under a Wilson prior.
-The outputs are merged MTZ files carrying posterior amplitudes and their
-uncertainties, ready for refinement or difference-map calculation.
+It trains a shared neural network to predict a scale and an asymmetric scatter
+distribution for every observation from the other observations on the same
+crystal, and merges each reflection by numerical posterior integration under an
+empirical-Bayes Wilson prior. The outputs are merged MTZ files carrying
+posterior amplitudes and their uncertainties, ready for refinement or
+difference-map calculation.
 
 ```{image} ../assets/torchsx-overview.webp
 :alt: TorchSX overview: raw reflection scatter, amortized latent-scale merging (ALSM), and tubulin light-minus-dark difference maps
@@ -24,20 +24,20 @@ uncertainties, ready for refinement or difference-map calculation.
 
 *Overview of amortized latent-scale merging (ALSM) in TorchSX. **(1)** Raw
 observations of a single reflection span orders of magnitude across crystals,
-with a skewed distribution that a constant-scale model cannot reproduce.
-**(2)** A shared scale network predicts a scale $K$ and an asymmetric
-log-space scatter distribution for each observation from its crystal context
-with the observation's own intensity masked; each observation's likelihood is
-integrated against detection noise and combined with a Wilson prior to yield
-the reflection's posterior and marginal likelihood. **(3)** Light-minus-dark
-difference maps of azo-combretastatin unbinding from tubulin (all 62,000 images
-per state, $\pm 3\text{–}6\sigma$) and correlation with true $\Delta F$ against
-images per state.*
+with a skewed intensity distribution described by a latent scale distribution
+and detection noise. **(2)** A shared scale network predicts a scale $K$ and an
+asymmetric log-space scatter distribution for each observation from its crystal
+context with the observation's own intensity masked; each observation's
+likelihood is integrated against detection noise and combined with a Wilson
+prior to yield the reflection's posterior and marginal likelihood.
+**(3)** Light-minus-dark difference maps of azo-combretastatin unbinding from
+tubulin (all 62,000 images per state, $\pm 3\text{–}6\sigma$) and correlation
+with true $\Delta F$ against images per state.*
 
 ## Guides
 
 - [Getting started](getting_started.md) — installation, first merge, output MTZ columns, multi-state runs and reusing checkpoints.
-- [How TorchSX works](how_it_works.md) — the generative model, fold transformer, comparison with Partialator and Careless, and the sum-of-spots tether.
+- [How TorchSX works](how_it_works.md) — the generative model, fold transformer, input contract, sum-of-spots tether and numerical quadrature.
 - [The Wilson prior and prior shrinkage](prior_and_shrinkage.md) — what the prior is, when observations dominate or shrink toward it, and what that means for $\mathrm{CC}_{1/2}$, calibration, $\Delta F$ and $R_{\mathrm{free}}$.
 - [Evaluating merges and diagnostics](evaluation.md) — internal versus independent halves, reading run logs, and downstream checks.
 - [Frequently asked questions](faq.md) — practical guidance on dataset size, gain, `ambigator`, compute requirements and cache reuse.

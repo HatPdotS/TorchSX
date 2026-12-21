@@ -1,18 +1,16 @@
 # The Wilson prior and prior shrinkage
 
-Every Bayesian amplitude merge — and any pipeline that converts merged
-intensities to amplitudes with French–Wilson — combines the reflection's
-observations with a Wilson prior. (Intensity-based refinement and
-`--amplitudes sqrt` do not.) Because posterior shrinkage affects weak shells,
-$\mathrm{CC}_{1/2}$, uncertainty calibration, $\Delta F$ and $R_{\mathrm{free}}$
-in ways that are easy to misstate, this page spells out what TorchSX's prior is,
-when shrinkage occurs, and how it enters each downstream quantity.
+TorchSX merges each reflection by integrating its observation likelihoods
+against a Wilson prior. This page describes how TorchSX defines and solves that
+prior, how the posterior behaves across signal-to-noise regimes, and how prior
+shrinkage enters $\mathrm{CC}_{1/2}$, uncertainty calibration, $\Delta F$ and
+$R_{\mathrm{free}}$.
 
-To avoid mixing unrelated concepts, this page reserves **flat** for **flat
+To keep terms distinct, this page reserves **flat** for **flat
 $\mathrm{CC}_{1/2}$** (and the literal API name `estimator="flat"`). It calls a
 constant-$\Sigma$ prior a **resolution-independent Wilson prior**, the removed
 `--prior none` option a **uniform prior on $I$**, and a likelihood that varies
-little across the prior support an **uninformative** or **broad** likelihood.
+little across the prior support a **broad** or **uninformative** likelihood.
 
 ## 1. What the prior is
 
@@ -118,16 +116,15 @@ or centric ($\sigma/\sigma_{\mathrm{prior}}=0.83$) Wilson prior.*
    likelihood peak. The prior varies slowly across that peak, so the posterior
    mean and width are set almost entirely by the data
    ($\sigma(F)/\sigma_{\mathrm{prior}} \ll 1$).
-2. **Bounded from above — weak or zero counts (panel b).** A common
-   misstatement is that any weak or negative reflection simply returns the
-   prior mean. Repeated weak or zero counts can strongly rule out large $I_h$,
-   producing a one-sided likelihood cliff that pushes $\mathbb{E}[I_h]$ far
-   below $\Sigma_h$. How strongly they do so depends on the predicted scale
-   distribution: well-positioned observations (higher $K_j$, narrow lower tail)
-   cut off large $I_h$ sharply, whereas grazing observations (small $K_j$,
-   heavy lower tail) flatten out at high $I_h$ — the same mechanism that keeps
-   a grazing hit from vetoing well-measured peers of a strong reflection
-   ([How TorchSX works](how_it_works.md)).
+2. **Bounded from above — weak or zero counts (panel b).** Weak or zero counts
+   do not automatically return the prior mean. Repeated weak or zero counts
+   rule out large $I_h$, producing a one-sided likelihood cliff that pushes
+   $\mathbb{E}[I_h]$ below $\Sigma_h$. How strongly they do so depends on the
+   predicted scale distribution: well-positioned observations (higher $K_j$,
+   narrow lower tail) cut off large $I_h$ sharply, whereas grazing observations
+   (small $K_j$, heavy lower tail) flatten out at high $I_h$ — the same
+   mechanism that keeps a grazing hit from overriding well-measured peers of a
+   strong reflection ([How TorchSX works](how_it_works.md)).
 3. **Prior-dominated (panel c).** When multiplicity is low and background noise
    is large relative to $K_j \Sigma_h$, the combined likelihood is broad over
    the appreciable support of $p_W(I \mid h)$. The posterior then approaches
@@ -186,13 +183,12 @@ Comparing two independent merges A and B (after putting B on A's scale) via
 $$z_h = \frac{F_{h,A} - k_h F_{h,B}}{\sqrt{\sigma_{h,A}^2 + (k_h\,\sigma_{h,B})^2}}$$
 
 gives $\mathrm{sd}(z) \approx 1$ when $F_A$ and $F_B$ carry independent noise
-with accurate uncertainties. On prior-dominated reflections, however, both
-halves shrink toward the same prior mean, so $F_A - k_h F_B$ shrinks toward
-zero while $\sigma_A$ and $\sigma_B$ stay near the prior width — driving
-$\mathrm{sd}(z)$ well below 1 (panel b above). That is expected Bayesian
-shrinkage, not overestimated $\sigma(F)$: relative to the unknown true
-amplitude, the posterior width is calibrated provided the Wilson prior matches
-the reflection population.
+with accurate uncertainties. On prior-dominated reflections, both halves shrink
+toward the same prior mean, so $F_A - k_h F_B$ shrinks toward zero while
+$\sigma_A$ and $\sigma_B$ stay near the prior width, bringing $\mathrm{sd}(z)$
+below 1 (panel b above). Relative to the unknown true amplitude, the posterior
+width remains calibrated provided the Wilson prior describes the reflection
+population.
 
 Calibration checks must therefore be restricted to well-measured reflections
 selected by an independent criterion (such as resolution and model $|F_c|$, not
@@ -222,31 +218,28 @@ Three practical points follow:
    states are not count-matched. When comparing $\Delta F$ statistics across
    programs or series, match the light and dark crystal counts per state.
 3. **Separate state surfaces.** Each state solves its own smooth $\Sigma_h$, so
-   $(1 - w_L)\,\Delta F_{\mathrm{prior}}$ contributes only a smooth
-   reciprocal-space difference in prior-dominated shells. It cannot synthesize
-   localized real-space difference density on a chromophore or ligand, and
-   within-shell $\sigma$-binned $\mathrm{CC}(\Delta F)$ in `torchsx.merge-stats`
-   is insensitive to a constant shell offset, though checking strong and
-   intermediate shells alongside dark-vs-dark null maps remains good practice.
+   $(1 - w_L)\,\Delta F_{\mathrm{prior}}$ adds a smooth reciprocal-space term
+   in prior-dominated shells. Inspecting strong and intermediate shells
+   alongside dark-vs-dark null maps separates localized structural signal from
+   any smooth state difference.
 
-### R-free and resolution-independent priors
+### Resolution fall-off and R-free
 
-A resolution-independent Wilson prior ($\Sigma_h = \text{const}$, as in
-Careless) tells the model that high-resolution reflections have the same mean
-intensity as low-resolution ones. Because the likelihood sees only $K_j I_h$,
-the scale network absorbs the crystal's natural Wilson $B$ fall-off into $K_j$,
-sharpening the merged amplitudes so noisier high-resolution shells carry more
-weight in overall $R_{\mathrm{free}}$. Pairing TorchSX's empirical-Bayes
-surface $\Sigma_h$ with the sum-of-spots gauge tether
+TorchSX represents $\Sigma_h$ as a smooth surface over resolution and direction
+and pairs it with the sum-of-spots gauge tether
 ([How TorchSX works](how_it_works.md#gauge-freedom-and-the-sum-of-spots-tether))
-keeps physical fall-off in $I_h$ rather than $K_j$.
+so that the crystal's Wilson $B$ fall-off stays in the merged intensities $I_h$
+rather than entering the predicted scales $K_j$. Under a resolution-independent
+Wilson prior ($\Sigma_h = \mathrm{const}$), the scale model can absorb that
+fall-off into $K_j$, giving noisy high-resolution shells more weight in overall
+$R_{\mathrm{free}}$.
 
-When comparing $R_{\mathrm{free}}$ across merging programs, inspect per-shell
-values as well as overall $R_{\mathrm{free}}$, use identical free sets
-(`--free-from`), and do not run French–Wilson a second time on TorchSX MTZs
+When evaluating $R_{\mathrm{free}}$, inspect per-shell values alongside
+overall $R_{\mathrm{free}}$, use a shared free set (`--free-from`), and use
+TorchSX's `F-obs` and `SIGF-obs` directly without a second French–Wilson step
 ([Getting started](getting_started.md#output-mtz-columns)).
 
-## 4. Why the prior cannot simply be dropped (`--prior none` and `estimator="ml"`)
+## 4. Prior-free options (`--prior none` and `estimator="ml"`)
 
 The CLI option `--prior none` (a uniform prior on $I \ge 0$) was removed in
 v0.2.4 ([#24](https://github.com/HatPdotS/TorchSX/issues/24)). In log intensity

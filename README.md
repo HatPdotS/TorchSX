@@ -76,7 +76,7 @@ maps in this repo were done with [TorchRef](https://github.com/HatPdotS/TorchRef
 The documentation lives in `docs/` and builds as a Sphinx site (`pip install -e ".[docs]"` and `make -C docs html`):
 
 - [Getting started](https://github.com/HatPdotS/TorchSX/blob/master/docs/getting_started.md) — installation, quick start, output MTZ columns, multi-state runs and resuming.
-- [How TorchSX works](https://github.com/HatPdotS/TorchSX/blob/master/docs/how_it_works.md) — generative model, fold transformer, comparison with Partialator and Careless, and the sum-of-spots tether.
+- [How TorchSX works](https://github.com/HatPdotS/TorchSX/blob/master/docs/how_it_works.md) — generative model, fold transformer, input contract and the sum-of-spots tether.
 - [The Wilson prior and prior shrinkage](https://github.com/HatPdotS/TorchSX/blob/master/docs/prior_and_shrinkage.md) — what the prior is, when shrinkage occurs, and its effects on CC<sub>1/2</sub>, calibration, ΔF and R<sub>free</sub>.
 - [Evaluating merges and diagnostics](https://github.com/HatPdotS/TorchSX/blob/master/docs/evaluation.md) — internal vs independent halves, run logs and downstream checks.
 - [Data sources](https://github.com/HatPdotS/TorchSX/blob/master/docs/datasources/index.md) — input requirements, [CrystFEL (`.stream`)](https://github.com/HatPdotS/TorchSX/blob/master/docs/datasources/crystfel.md) and [probixi (`.duckdb`)](https://github.com/HatPdotS/TorchSX/blob/master/docs/datasources/probixi.md).

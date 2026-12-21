@@ -41,7 +41,7 @@ to verify that background maps are flat.
 
 | Metric | Where it comes from | Notes |
 |---|---|---|
-| Flat $\mathrm{CC}_{1/2}$ | `torchsx.merge-stats` | Preferred over ordinary $\mathrm{CC}_{1/2}$ for Bayesian merges; removes smooth local trends including resolution fall-off, anisotropy and prior shrinkage ([Prior shrinkage](prior_and_shrinkage.md#ordinary-cc12-versus-flat-cc12)). |
+| Flat $\mathrm{CC}_{1/2}$ | `torchsx.merge-stats` | Removes smooth local trends (resolution fall-off, anisotropy and prior shrinkage) before correlating halves ([Prior shrinkage](prior_and_shrinkage.md#ordinary-cc12-versus-flat-cc12)). |
 | $R_{\mathrm{split}}$ | `merged.metrics.json`, `torchsx.merge-stats` | $\sqrt{2}\,\sum |I_A - I_B| / \sum |I_A + I_B|$. Compare between independent halves at identical cutoffs. |
 | Per-shell $R_{\mathrm{free}}$ | Downstream refinement | Use `--free-from` for a shared free set and inspect per-shell values alongside overall $R_{\mathrm{free}}$. |
 | $\mathrm{CC}(\Delta F)$ and bits | `torchsx.merge-stats` | Computed within $\sigma(\Delta F)$ quantile bins per shell so re-weighting noisy reflections cannot inflate the score. Compare at fixed `--shells` and `--sigma-bins`. |

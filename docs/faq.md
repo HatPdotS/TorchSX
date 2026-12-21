@@ -39,10 +39,10 @@ frozen checkpoint (`torchsx.merge`) or fine-tune with `--resume`.
 
 ## How should I choose `--dmin`, `--dmax` and `--steps`?
 
-- **`--dmin`:** cut slightly beyond where usable signal ends, as in
-  Partialator, and use flat $\mathrm{CC}_{1/2}$ from `torchsx.merge-stats` to
-  set your refinement cutoff. On `probixi` `.duckdb` inputs, omitting `--dmin`
-  defaults to the 10th percentile of the crystals' diffraction limits.
+- **`--dmin`:** cut slightly beyond where usable signal ends, and use flat
+  $\mathrm{CC}_{1/2}$ from `torchsx.merge-stats` to set your refinement cutoff.
+  On `probixi` `.duckdb` inputs, omitting `--dmin` defaults to the 10th
+  percentile of the crystals' diffraction limits.
 - **`--dmax`:** omit unless low-resolution reflections near the beamstop shadow
   are heavily over-subtracted.
 - **`--steps`:** the default (400) scales across dataset sizes because batches

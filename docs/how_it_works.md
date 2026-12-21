@@ -1,44 +1,29 @@
 # How TorchSX works
 
 TorchSX implements **amortized latent-scale merging (ALSM)**. This page
-describes the physical problem it models, how it differs from Partialator and
-Careless, the generative equations, the network architecture and the gauge
-tether. For the Wilson prior and prior shrinkage, see
+describes the physical model, the generative equations, the fold-transformer
+architecture, the sum-of-spots gauge tether and the numerical quadrature. For
+the Wilson prior and prior shrinkage, see
 [The Wilson prior and prior shrinkage](prior_and_shrinkage.md).
 
-## Why still observations need a scale distribution
+## Multiplicative scale variation and detection noise
 
 In serial crystallography, each crystal is recorded as a single still image.
 Repeated observations of the same reflection $h$ vary over orders of magnitude
 with partiality, crystal volume, mosaicity and shot-to-shot beam spectrum. On
 strongly diffracting reflections, this multiplicative scale variation is much
-larger than photon-counting noise and strongly right-skewed in intensity (a
-small fraction of well-positioned observations carries most of the photons,
-while many grazing observations sit near zero and turn negative after
-background subtraction).
+larger than photon-counting noise and strongly skewed: a small fraction of
+well-positioned observations carries most of the photons, while grazing
+observations sit near zero and can become negative after background
+subtraction.
 
-Per-crystal scaling removes crystal-wide volume and fluence differences, not
-reflection-specific partiality error from small orientation or spectral
-uncertainties. Absorbing that residual scatter into additive Gaussian or
-symmetric Student-$t$ error models conflates multiplicative scale uncertainty
-with detection noise.
-
-TorchSX keeps the two separate: each observation receives its own predicted
-scale $K_j$ and its own asymmetric log-space scatter distribution
-$p(\varepsilon_j \mid \theta_j)$, which is integrated numerically against the
-photon-counting detection model.
-
-## Comparison with Partialator and Careless
-
-| Aspect | Partialator | Careless | TorchSX (ALSM) |
-|---|---|---|---|
-| Scale model | Per-crystal scale, optional $B$-factor, optional analytical partiality model (`unity`, `xsphere`, …) | Shared neural network plus per-image scale layers predicting a point scale per observation | Shared 5-fold self-excluded transformer predicting a scale $K_j$ and a 4-component asymmetric log-space scatter mixture per observation |
-| Detection noise | Integrated $\sigma_I$ (weighted averaging / post-refinement) | Integrated $\sigma_I$ with normal or Student-$t$ likelihood | Overdispersed Poisson photon-counting quasi-likelihood on aperture and annulus counts (with gain check and optional per-panel detector noise) |
-| Intensity inference | Weighted mean intensity $I_h$; separate French–Wilson step for amplitudes | Variational inference with per-reflection posterior parameters | 1D numerical marginalization over $I_h$ (no per-reflection parameters); direct posterior moments $\mathbb{E}[\sqrt{I_h}]$ and $\mathrm{sd}[\sqrt{I_h}]$ |
-| Intensity prior | None in merging; Wilson prior enters in downstream French–Wilson | Resolution-independent Wilson prior | Smooth empirical-Bayes Wilson surface over resolution and symmetry-adapted anisotropy, solved per batch and per state at readout |
-| Gauge / resolution fall-off | Set by crystal $B$-factors and partiality model | Resolution-independent prior pushes Wilson fall-off into predicted scales | Sum-of-spots gauge tether pins the arithmetic mean of scales across reciprocal space so physical fall-off stays in $I_h$ |
-| Self-exclusion | Low-parameter crystal model | Per-image layers, scale network and reflection posteriors fit jointly without self-exclusion | Strict 5-fold self-exclusion: observation $j$'s measurement is withheld in value and gradient when predicting $\theta_j$ |
-| Reuse on new data | Refit per dataset | Refit per dataset (per-image and per-reflection parameters) | Amortized: a frozen checkpoint merges new streams, states or soaks via `torchsx.merge`, or resumes training via `--resume` |
+TorchSX models multiplicative scale variation and additive detection noise
+separately. A shared network predicts each observation's mean scale $K_j$ and
+an asymmetric log-space scatter distribution $p(\varepsilon_j \mid \theta_j)$,
+which is integrated numerically against the photon-counting detection model.
+No parameters are tied to individual reflections, crystals or observations, so
+a trained network can merge new data, states or ligand soaks directly with
+`torchsx.merge` or continue training with `--resume`.
 
 ## Peer context: why a crystal's other spots predict scale
 
