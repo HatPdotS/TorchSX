@@ -12,7 +12,15 @@ merges each reflection by numerical posterior integration under a Wilson prior.
 The outputs are merged MTZ files carrying posterior amplitudes and their
 uncertainties, ready for refinement or difference-map calculation.
 
-![TorchSX overview: raw reflection scatter, amortized latent-scale merging (ALSM), and tubulin light-minus-dark difference maps](../assets/torchsx-overview.webp)
+```{image} ../assets/torchsx-overview.webp
+:alt: TorchSX overview: raw reflection scatter, amortized latent-scale merging (ALSM), and tubulin light-minus-dark difference maps
+:class: only-light
+```
+
+```{image} ../assets/torchsx-overview-dark.webp
+:alt: TorchSX overview: raw reflection scatter, amortized latent-scale merging (ALSM), and tubulin light-minus-dark difference maps
+:class: only-dark
+```
 
 *Overview of amortized latent-scale merging (ALSM) in TorchSX. **(1)** Raw
 observations of a single reflection span orders of magnitude across crystals,

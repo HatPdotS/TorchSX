@@ -1,4 +1,4 @@
-/* Minimal overrides on stock Furo: logo width, figure captions, wide tables. */
+/* Minimal overrides on stock Furo: logo width, figure framing, wide tables. */
 
 .sidebar-logo {
   max-width: 185px;
@@ -9,10 +9,12 @@ figure {
   margin: 1.5rem 0;
 }
 
-figure img {
-  border: 1px solid var(--color-background-border);
+figure img,
+img.only-light,
+img.only-dark {
+  max-width: 100%;
+  height: auto;
   border-radius: 4px;
-  background: #ffffff;
 }
 
 figure figcaption {

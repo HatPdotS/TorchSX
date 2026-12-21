@@ -91,7 +91,15 @@ $p_W(I \mid h)$. In serial crystallography that depends on three things
 together: multiplicity, counting noise, and the predicted scales $K_j$ and
 low-scale tails of the observations.
 
-![Three regimes of one reflection's posterior under the TorchSX observation model and Wilson prior](_static/prior_regimes.svg)
+```{image} _static/prior_regimes.svg
+:alt: Three regimes of one reflection's posterior under the TorchSX observation model and Wilson prior
+:class: only-light
+```
+
+```{image} _static/prior_regimes_dark.svg
+:alt: Three regimes of one reflection's posterior under the TorchSX observation model and Wilson prior
+:class: only-dark
+```
 
 *Computed by numerical 2D quadrature of TorchSX's overdispersed Poisson
 quasi-likelihood ($r = 0.5$) marginalized over a centred two-width lognormal
@@ -130,7 +138,15 @@ or centric ($\sigma/\sigma_{\mathrm{prior}}=0.83$) Wilson prior.*
 
 ## 3. Consequences for downstream statistics
 
-![Simulated independent halves comparing ordinary vs flat CC1/2 and calibration sd(z) against prior dominance](_static/prior_consequences.svg)
+```{image} _static/prior_consequences.svg
+:alt: Simulated independent halves comparing ordinary vs flat CC1/2 and calibration sd(z) against prior dominance
+:class: only-light
+```
+
+```{image} _static/prior_consequences_dark.svg
+:alt: Simulated independent halves comparing ordinary vs flat CC1/2 and calibration sd(z) against prior dominance
+:class: only-dark
+```
 
 *Exact 1D Poisson–Wilson posteriors for two simulated independent halves on a
 31,056-reflection orthorhombic reciprocal lattice ($56 \times 64 \times 74$ Å,
