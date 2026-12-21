@@ -17,49 +17,54 @@
 
 </div>
 
-TorchSX merges serial crystallography data with an error model learned for
-every single observation instead of a few parameters per crystal. On the
-time-resolved tubulin data below, its difference maps from 3,875 images per
-state are as good as Partialator's from 31,000.
+TorchSX is a PyTorch library for scaling and merging serial crystallography
+data. It trains a shared neural network to predict a scale and an asymmetric
+scatter distribution for every observation from the other observations on the
+same crystal, and merges each reflection by numerical posterior integration
+under an empirical-Bayes Wilson prior.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/HatPdotS/TorchSX/master/assets/readme-tubulin-overview.webp" alt="TorchSX overview: a fold transformer predicts a scale and a scatter law for every observation; tubulin azo-combretastatin difference maps from TorchSX and Partialator against the number of images per state" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HatPdotS/TorchSX/master/assets/torchsx-overview-dark.webp">
+    <img src="https://raw.githubusercontent.com/HatPdotS/TorchSX/master/assets/torchsx-overview.webp" alt="TorchSX overview: raw reflection scatter, amortized latent-scale merging (ALSM), and tubulin light-minus-dark difference maps" width="100%">
+  </picture>
 </p>
 
-**Top:** a fold transformer reads one crystal's observations together:
-geometry, I, σ and I/Ī for most of them, geometry only for the fold whose
-observations it is predicting, and the crystal's cell, energy and resolution.
-For every observation it predicts a scale K and a scatter law, a mixture of
-Gaussians in log intensity whose components cover pooled, partial, outlier
-and sharp observations. **Bottom:** light-minus-dark difference maps of
-azo-combretastatin unbinding from tubulin, 1 ns after light activation
-(Wranik et al.<sup>[1](#references)</sup>), against the number of images per
-state in the merge. The correlation with the noise-free map is estimated as
-√CC, where CC is the correlation between the maps of two independent merges,
-A and B, of disjoint images; open symbols are the full merge (A + B). Shaded: TorchSX with
-3,875 images per state and Partialator with 31,000 (8×), the closest pair in
-that correlation.
+**Overview of amortized latent-scale merging (ALSM).** **(1)** Raw observations
+of a single reflection span orders of magnitude across crystals, with a skewed
+intensity distribution described by a latent scale distribution and detection
+noise. **(2)** A shared scale network predicts a scale *K* and an asymmetric
+log-space scatter distribution for each observation from its crystal context
+with the observation's own intensity masked; each observation's likelihood is
+integrated against detection noise and combined with a Wilson prior to yield
+the reflection's posterior and marginal likelihood. **(3)** Light-minus-dark
+difference maps of azo-combretastatin unbinding from tubulin, 1 ns after light
+activation (Wranik et al.<sup>[1](#references)</sup>; 62,000 images per state,
+±3–6σ), and correlation with true ΔF against images per state.
 
 ## What it does
 
 - **Learns an error model per observation.** One network per dataset predicts,
-  for every observation, a scale K (partiality, pulse intensity, crystal
-  volume) and how far the measurement may plausibly fall from it.
+  for every observation, a scale *K* (partiality, pulse intensity, crystal
+  volume) and an asymmetric scatter distribution describing how far the
+  measurement may plausibly fall from it.
 - **Never uses an observation to predict itself.** Each crystal's observations
   are split into five folds. The network reads the whole crystal once per
   fold, with that fold's measurements hidden, and predicts the hidden ones
-  from their geometry and the rest of the crystal. On the way it corrects the
+  from their geometry and the rest of the crystal. On the way it refines the
   crystal's orientation and photon energy.
-- **Merges by posterior, not by averaging.** Each reflection's intensity is
+- **Merges by numerical posterior integration.** Each reflection's intensity is
   integrated out under an empirical-Bayes Wilson prior. `F-obs` and `SIGF-obs`
   are the mean and standard deviation of the posterior of |F| given all its
   observations.
-- **Cannot see light or dark.** The scale network is never given a state,
-  delay or timepoint, so it cannot absorb a difference signal. One network
-  serves all states, and each state is merged on its own.
+- **Shares one scale network across states.** The scale network receives no
+  state, delay or timepoint labels, and each state is merged strictly from its
+  own crystals (architectural exclusion is a safeguard rather than a proof; see
+  the [FAQ](https://github.com/HatPdotS/TorchSX/blob/master/docs/faq.md#can-a-joint-multi-state-network-leak-signal-between-light-and-dark)
+  for null checks).
 - **Holds the merge at the sum of the spots.** A tether keeps the mean scale
-  free of trends in resolution and direction, so partiality stays in K and the
-  fall-off of the integrated intensities stays in the merged data.
+  free of trends in resolution and direction, so partiality stays in *K* and
+  the fall-off of the integrated intensities stays in the merged data.
 - **Handles pseudo-translation.** Translational NCS, lattice translocation
   defects and stacking faults are found in the data and modelled in the prior
   and the scale model.
@@ -76,11 +81,12 @@ maps in this repo were done with [TorchRef](https://github.com/HatPdotS/TorchRef
 The documentation lives in `docs/` and builds as a Sphinx site (`pip install -e ".[docs]"` and `make -C docs html`):
 
 - [Getting started](https://github.com/HatPdotS/TorchSX/blob/master/docs/getting_started.md) — installation, quick start, output MTZ columns, multi-state runs and resuming.
-- [How TorchSX works](https://github.com/HatPdotS/TorchSX/blob/master/docs/how_it_works.md) — generative model, fold transformer, input contract and the sum-of-spots tether.
-- [The Wilson prior and prior shrinkage](https://github.com/HatPdotS/TorchSX/blob/master/docs/prior_and_shrinkage.md) — what the prior is, when shrinkage occurs, and its effects on CC<sub>1/2</sub>, calibration, ΔF and R<sub>free</sub>.
+- [How TorchSX works](https://github.com/HatPdotS/TorchSX/blob/master/docs/how_it_works.md) — conceptual overview of the generative model, fold transformer and sum-of-spots tether.
+- [The Wilson prior and prior shrinkage](https://github.com/HatPdotS/TorchSX/blob/master/docs/prior_and_shrinkage.md) — posterior regimes, consequences for CC<sub>1/2</sub>, calibration, ΔF and R<sub>free</sub>, and the empirical-Bayes prior solve.
 - [Evaluating merges and diagnostics](https://github.com/HatPdotS/TorchSX/blob/master/docs/evaluation.md) — internal vs independent halves, run logs and downstream checks.
 - [Data sources](https://github.com/HatPdotS/TorchSX/blob/master/docs/datasources/index.md) — input requirements, [CrystFEL (`.stream`)](https://github.com/HatPdotS/TorchSX/blob/master/docs/datasources/crystfel.md) and [probixi (`.duckdb`)](https://github.com/HatPdotS/TorchSX/blob/master/docs/datasources/probixi.md).
 - [FAQ](https://github.com/HatPdotS/TorchSX/blob/master/docs/faq.md) — practical questions on `ambigator`, dataset size, gain, memory and caches.
+- [Model reference](https://github.com/HatPdotS/TorchSX/blob/master/docs/model_reference.md) — full generative equations, network channels, gauge tether and numerical quadrature.
 - [Command-line reference](https://github.com/HatPdotS/TorchSX/blob/master/docs/cli.md) — all options for `torchsx.train` and `torchsx.merge`, states, `probixi` input, gain and caching.
 - [Merge statistics](https://github.com/HatPdotS/TorchSX/blob/master/docs/merge_stats.md) — `torchsx.merge-stats`.
 - [Raw observation plots](https://github.com/HatPdotS/TorchSX/blob/master/docs/stats.md) — `torchsx.observation-stats`.

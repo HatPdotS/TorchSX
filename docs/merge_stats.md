@@ -117,20 +117,21 @@ The flat CC1/2 takes every smooth trend out first:
    about it is s, and the reflection enters as z = (I − m) / s. Both halves use the same
    neighbours, each with its own intensities.
 
-The plane follows any smooth trend the halves share: falloff, anisotropy, or a
-prior of whatever form a merging program uses. A plane gives its value at the reflection
-whether the neighbours lie all round it or to one side, so the reflections at the
-resolution limits and next to missing ones are treated like the rest. Standardising
-weights every region of reciprocal space equally and takes negative intensities as
-they are, so the overall flat CC1/2 is close to the mean over shells. Where the data
-are strong the flat CC1/2 lies a little below CC1/2, because the local trend of the
-signal itself is taken out too.
+The plane removes the locally linear part of any smooth trend the halves share:
+falloff, anisotropy, or a prior of whatever form a merging program uses. A plane gives
+its value at the reflection whether the neighbours lie all round it or to one side, so
+the reflections at the resolution limits and next to missing ones are treated like the
+rest. Standardising weights every region of reciprocal space equally and takes negative
+intensities as they are, so the overall flat CC1/2 is close to the mean over shells.
+Where the data are strong the flat CC1/2 lies a little below CC1/2, because the local
+trend of the signal itself is taken out too.
 
-A step between neighbouring reflections is not a smooth trend and stays in. Where a
-merge returns prior amplitudes and the intensities are their squares, centric and
-acentric reflections differ by about a fifth, and the flat CC1/2 of halves that agree
-to a few percent stays above zero. See
-[The Wilson prior and prior shrinkage](prior_and_shrinkage.md).
+Curvature of the prior surface (once neighbour spread collapses onto the prior in fully
+prior-dominated shells) and discrete steps between neighbouring reflections are not
+removed by a linear plane, so flat CC1/2 need not reach zero in fully prior-dominated
+shells. Where a merge returns prior amplitudes and the intensities are their squares,
+centric and acentric reflections also differ by about a fifth and leave residual
+correlation. See [The Wilson prior and prior shrinkage](prior_and_shrinkage.md).
 
 R_split has this one definition throughout torchsx: the training log, the
 `STEM.metrics.json` of an export and this command.

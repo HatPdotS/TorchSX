@@ -5,23 +5,28 @@
   margin: 0.25rem auto 0.5rem auto;
 }
 
-figure {
+figure,
+.doc-figure {
   margin: 1.5rem 0;
 }
 
 figure img,
-img.only-light,
-img.only-dark {
+.doc-figure img {
   max-width: 100%;
   height: auto;
   border-radius: 4px;
 }
 
-figure figcaption {
+figure figcaption,
+.doc-caption {
   font-size: 0.88rem;
   color: var(--color-foreground-secondary);
   margin-top: 0.5rem;
   line-height: 1.45;
+}
+
+.doc-caption p {
+  margin: 0;
 }
 
 .table-wrapper {

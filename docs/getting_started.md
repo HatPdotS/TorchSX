@@ -34,8 +34,9 @@ pip install -e .
 torchsx.train indexed.stream --spacegroup 'P 63' --dmin 2.0 -o run/
 ```
 
-TorchSX does not resolve indexing ambiguity; on polar or merohedral space
-groups such as `P 63`, run `ambigator` on the stream first.
+TorchSX does not resolve indexing ambiguity; on space groups whose lattice
+symmetry is higher than the Laue group (such as `P 63`), run `ambigator` on the
+stream first.
 
 `torchsx.train` prepares the observations, checks the detector gain, trains the
 scale network (400 updates by default) and merges the data into `run/`:

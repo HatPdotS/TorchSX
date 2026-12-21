@@ -38,25 +38,17 @@ Settings resolve in strict precedence order:
 
 `torchsx.train` and `torchsx.merge` prepare all supplied inputs together into a
 shared on-disk store (`--cache`, default `RUN/prepared`) so every stream or
-state shares one canonical reflection index:
-
-- The store holds every crystal once and carries no state labels; states from
-  `--split` or `--split-file` are assigned when the store is opened, so
-  changing split assignments reuses the store without reparsing.
-- Inputs are validated by SHA-256 content hash and preparation settings. Moving
-  identical files is accepted; modified inputs or changed preparation settings
-  require a new `--cache` path.
-
-See [States](../cli.md#states) and
-[Cache and reproducibility](../cli.md#cache-and-reproducibility) for full rules.
+state shares one canonical reflection index without duplicating crystals across
+states. See [States](../cli.md#states) and
+[Cache and reproducibility](../cli.md#cache-and-reproducibility) for store
+validation and reuse rules.
 
 ## Python API
 
-`SFXStream.read` dispatches by extension (`.stream`, `.duckdb`, `.sfx`), or
-you can construct a `SourceInput` explicitly:
+`SFXStream.read` dispatches by extension (`.stream`, `.duckdb`, `.sfx`):
 
 ```python
-from torchsx import SFXStream, SourceInput
+from torchsx import SFXStream
 
 s_stream = SFXStream.read("indexed.stream", spacegroup="P 63")
 s_db = SFXStream.read("run.duckdb", spacegroup="P 63")

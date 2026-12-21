@@ -276,9 +276,9 @@ other states, has the prior of those data. With fewer than 50 observed
 reflections per coefficient the surface stays at the Wilson fit.
 
 `--prior wilson` is the only choice; the flag stays so existing scripts run.
-The flat prior, `--prior none`, was removed in 0.2.4: its posterior has no
-upper bound, so for weak reflections it could run off the top of the finite
-integration grid ([#24](https://github.com/HatPdotS/TorchSX/issues/24)). The
+The uniform prior on $I$, `--prior none`, was removed in 0.2.4: its posterior
+has no upper bound, so for weak reflections it could run off the top of the
+finite integration grid ([#24](https://github.com/HatPdotS/TorchSX/issues/24)). The
 Wilson prior closes the posterior off and is not affected. `torchsx.merge` refuses
 a checkpoint trained with it; retrain, or merge it with torchsx 0.2.3. See
 [The Wilson prior and prior shrinkage](prior_and_shrinkage.md).

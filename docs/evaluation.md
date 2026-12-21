@@ -41,7 +41,7 @@ to verify that background maps are flat.
 
 | Metric | Where it comes from | Notes |
 |---|---|---|
-| Flat $\mathrm{CC}_{1/2}$ | `torchsx.merge-stats` | Removes smooth local trends (resolution fall-off, anisotropy and prior shrinkage) before correlating halves ([Prior shrinkage](prior_and_shrinkage.md#ordinary-cc12-versus-flat-cc12)). |
+| Flat $\mathrm{CC}_{1/2}$ | `torchsx.merge-stats` | Removes the locally linear part of smooth trends (fall-off, anisotropy and prior shrinkage) before correlating halves; may remain slightly above zero in fully prior-dominated shells ([Prior shrinkage](prior_and_shrinkage.md#ordinary-cc12-versus-flat-cc12)). |
 | $R_{\mathrm{split}}$ | `merged.metrics.json`, `torchsx.merge-stats` | $\sqrt{2}\,\sum |I_A - I_B| / \sum |I_A + I_B|$. Compare between independent halves at identical cutoffs. |
 | Per-shell $R_{\mathrm{free}}$ | Downstream refinement | Use `--free-from` for a shared free set and inspect per-shell values alongside overall $R_{\mathrm{free}}$. |
 | $\mathrm{CC}(\Delta F)$ and bits | `torchsx.merge-stats` | Computed within $\sigma(\Delta F)$ quantile bins per shell so re-weighting noisy reflections cannot inflate the score. Compare at fixed `--shells` and `--sigma-bins`. |
@@ -59,12 +59,10 @@ in `run.json`):
   measurement: radii=(4, 5, 7) [stream], gain=auto [default], disks=nominal, background=annulus
 ```
 
-Under `--gain auto`, TorchSX keeps the stream's declared gain unless its
-data-driven estimate differs by more than 50 %. If `auto` replaces a gain you
-expected to be right, inspect the raw observations with
-`torchsx.observation-stats` and check whether `grad` background subtraction or
-corrupted frames affected the negative-intensity tail. Override with
-`--gain <value>` or `--gain trust_input` when the true detector gain is known.
+If `--gain auto` replaces a declared gain you expected to be right, inspect the
+raw observations with `torchsx.observation-stats` and override with
+`--gain <value>` or `--gain trust_input` when the detector gain is known (see
+[Gain](cli.md#gain)).
 
 ### Pseudo-translation search
 
@@ -76,9 +74,9 @@ translation, phase-class cell counts and modulation quantiles.
 
 ### Training (`metrics.jsonl` and `training_summary.json`)
 
-Training logs `nll`, `tether_penalty` and gradient norms every 25 updates, and
-scores the held-out 5 % validation crystals of state 0 every 100 updates and at
-the end:
+Training records every update in `metrics.jsonl`, prints `nll`,
+`tether_penalty` and gradient norms every 25 updates, and scores the held-out
+5 % validation crystals of state 0 every 100 updates and at the end:
 
 - Validation NLL should drop from `heldout_init` and level off; `best.pt` keeps
   the lowest validation NLL and `last.pt` the endpoint.

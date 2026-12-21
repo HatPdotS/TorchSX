@@ -12,6 +12,8 @@ empirical-Bayes Wilson prior. The outputs are merged MTZ files carrying
 posterior amplitudes and their uncertainties, ready for refinement or
 difference-map calculation.
 
+::::{container} doc-figure
+
 ```{image} ../assets/torchsx-overview.webp
 :alt: TorchSX overview: raw reflection scatter, amortized latent-scale merging (ALSM), and tubulin light-minus-dark difference maps
 :class: only-light
@@ -22,7 +24,8 @@ difference-map calculation.
 :class: only-dark
 ```
 
-*Overview of amortized latent-scale merging (ALSM) in TorchSX. **(1)** Raw
+:::{container} doc-caption
+Overview of amortized latent-scale merging (ALSM) in TorchSX. **(1)** Raw
 observations of a single reflection span orders of magnitude across crystals,
 with a skewed intensity distribution described by a latent scale distribution
 and detection noise. **(2)** A shared scale network predicts a scale $K$ and an
@@ -32,15 +35,18 @@ likelihood is integrated against detection noise and combined with a Wilson
 prior to yield the reflection's posterior and marginal likelihood.
 **(3)** Light-minus-dark difference maps of azo-combretastatin unbinding from
 tubulin (all 62,000 images per state, $\pm 3\text{–}6\sigma$) and correlation
-with true $\Delta F$ against images per state.*
+with true $\Delta F$ against images per state.
+:::
+
+::::
 
 ## Guides
 
 - [Getting started](getting_started.md) — installation, first merge, output MTZ columns, multi-state runs and reusing checkpoints.
-- [How TorchSX works](how_it_works.md) — the generative model, fold transformer, input contract, sum-of-spots tether and numerical quadrature.
-- [The Wilson prior and prior shrinkage](prior_and_shrinkage.md) — what the prior is, when observations dominate or shrink toward it, and what that means for $\mathrm{CC}_{1/2}$, calibration, $\Delta F$ and $R_{\mathrm{free}}$.
-- [Evaluating merges and diagnostics](evaluation.md) — internal versus independent halves, reading run logs, and downstream checks.
-- [Frequently asked questions](faq.md) — practical guidance on dataset size, gain, `ambigator`, compute requirements and cache reuse.
+- [How TorchSX works](how_it_works.md) — conceptual overview of the generative model, fold transformer, sum-of-spots tether and transfer across states.
+- [The Wilson prior and prior shrinkage](prior_and_shrinkage.md) — posterior regimes, consequences for $\mathrm{CC}_{1/2}$, calibration, $\Delta F$ and $R_{\mathrm{free}}$, and the empirical-Bayes prior solve.
+- [Evaluating merges and diagnostics](evaluation.md) — internal versus independent halves, reading run logs and downstream checks.
+- [Frequently asked questions](faq.md) — quick answers and pointers on `ambigator`, dataset size, gain, memory and caches.
 
 ## Data sources
 
@@ -50,6 +56,7 @@ with true $\Delta F$ against images per state.*
 
 ## Reference
 
+- [Model reference](model_reference.md) — full generative equations, scatter mixture, input feature channels, gauge tether and numerical quadrature.
 - [Command-line reference](cli.md) — all options for `torchsx.train` and `torchsx.merge`, states, `probixi` input, gain, tether and caching.
 - [Merge statistics](merge_stats.md) — `torchsx.merge-stats` for completeness, flat $\mathrm{CC}_{1/2}$, $R_{\mathrm{split}}$ and $\Delta F$ information.
 - [Raw observation plots](stats.md) — `torchsx.observation-stats` for unmerged intensity distributions and skewness.
@@ -82,6 +89,7 @@ datasources/probixi
 :caption: Reference
 :hidden:
 
+model_reference
 cli
 merge_stats
 stats
