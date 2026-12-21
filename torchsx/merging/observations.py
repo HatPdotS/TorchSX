@@ -18,7 +18,8 @@ from torchsx.merging.hkl import PoissonNoiseModel, compute_hkl_index
 # Prepared caches must have passed this policy, even when settings are trusted.
 # 2: the per-HKL initial parameters (mu/alpha/beta) and the Miller adjacency are
 # no longer prepared -- the predicted scatter never read them.
-OBSERVATION_FILTER_VERSION = 2
+# 3: localised detector shadow / dead-patch precleaning filter.
+OBSERVATION_FILTER_VERSION = 3
 
 
 # ── Per-observation metadata ───────────────────────────────────────────
@@ -598,6 +599,34 @@ def prepare_observations(
         # Subset all observation columns together, retaining parent IDs/tables
         # so split labels and timepoints keep their alignment.
         core = core.select_cascade({"obs": valid})
+
+    from torchsx.merging.hkl.detector_mask import (
+        detect_detector_shadows,
+        resolve_detector_shadow_filter,
+        shell_edges_from_hkl,
+    )
+
+    if (resolve_detector_shadow_filter(config.detector_shadow_filter, spec)
+            and core.fs is not None and core.ss is not None):
+        hkl_pre = compute_hkl_index(core.hkl)
+        median_cell_pre = core.cell.median(dim=0).values
+        d_pre_hkl = get_d_spacing(hkl_pre.unique_hkl.float(), median_cell_pre)
+        counts_pre = torch.bincount(hkl_pre.hkl_id, minlength=hkl_pre.n_unique)
+        edges = shell_edges_from_hkl(d_pre_hkl, counts_pre)
+        shadow_mask = detect_detector_shadows(
+            core.I,
+            d_pre_hkl[hkl_pre.hkl_id],
+            getattr(core, "panel_id", None),
+            core.fs,
+            core.ss,
+            shell_edges=edges,
+        )
+        if not shadow_mask.is_empty:
+            print(f"  {shadow_mask.summary()}", flush=True)
+            keep_shadow = shadow_mask.keep(getattr(core, "panel_id", None), core.fs, core.ss)
+            if not keep_shadow.any():
+                raise ValueError("No valid observations remain after detector shadow filtering")
+            core = core.select_cascade({"obs": keep_shadow})
     core_I = core.I
     core_background = core.background
 
