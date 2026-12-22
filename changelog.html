@@ -1,0 +1,460 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="./">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="genindex.html"><link rel="search" title="Search" href="search.html"><link rel="prev" title="Raw-distribution figures" href="stats.html">
+        <link rel="prefetch" href="_static/torchsx-banner-light.png" as="image">
+        <link rel="prefetch" href="_static/torchsx-banner-dark.png" as="image">
+
+    <!-- Generated with Sphinx 9.2.0 and Furo 2025.12.19 -->
+        <title>Changelog - TorchSX 0.3.0</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo-extensions.css?v=8dab3a3b" />
+    <link rel="stylesheet" type="text/css" href="_static/custom.css?v=4b846aa5" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --color-brand-primary: #c9260d;
+  --color-brand-content: #c9260d;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #f2553a;
+  --color-brand-content: #f2553a;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #f2553a;
+  --color-brand-content: #f2553a;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="index.html"><div class="brand">TorchSX 0.3.0</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="index.html">
+  <div class="sidebar-logo-container">
+    <img class="sidebar-logo only-light" src="_static/torchsx-banner-light.png" alt="Light Logo"/>
+    <img class="sidebar-logo only-dark" src="_static/torchsx-banner-dark.png" alt="Dark Logo"/>
+  </div>
+  
+  
+</a><form class="sidebar-search-container" method="get" action="search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">User Guide</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="getting_started.html">Getting started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="how_it_works.html">How TorchSX works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="prior_and_shrinkage.html">The Wilson prior and prior shrinkage</a></li>
+<li class="toctree-l1"><a class="reference internal" href="evaluation.html">Evaluating merges and diagnostics</a></li>
+<li class="toctree-l1"><a class="reference internal" href="faq.html">Frequently asked questions</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Data sources</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="datasources/index.html">Data sources</a></li>
+<li class="toctree-l1"><a class="reference internal" href="datasources/crystfel.html">CrystFEL (<code class="docutils literal notranslate"><span class="pre">.stream</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="datasources/probixi.html">probixi (<code class="docutils literal notranslate"><span class="pre">.duckdb</span></code>)</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Reference</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="model_reference.html">Model reference</a></li>
+<li class="toctree-l1"><a class="reference internal" href="cli.html">Command-line reference</a></li>
+<li class="toctree-l1"><a class="reference internal" href="merge_stats.html">Merge statistics</a></li>
+<li class="toctree-l1"><a class="reference internal" href="stats.html">Raw-distribution figures</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">Changelog</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="view-this-page">
+  <a class="muted-link" href="https://github.com/HatPdotS/TorchSX/blob/master/docs/changelog.md?plain=true" title="View this page">
+    <svg><use href="#svg-eye"></use></svg>
+    <span class="visually-hidden">View this page</span>
+  </a>
+</div><div class="edit-this-page">
+  <a class="muted-link" href="https://github.com/HatPdotS/TorchSX/edit/master/docs/changelog.md" rel="edit" title="Edit this page">
+    <svg><use href="#svg-pencil"></use></svg>
+    <span class="visually-hidden">Edit this page</span>
+  </a>
+</div><div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section class="tex2jax_ignore mathjax_ignore" id="changelog">
+<h1>Changelog<a class="headerlink" href="#changelog" title="Link to this heading">¶</a></h1>
+<section id="unreleased">
+<h2>Unreleased<a class="headerlink" href="#unreleased" title="Link to this heading">¶</a></h2>
+<section id="features-of-the-network">
+<h3>Features of the network<a class="headerlink" href="#features-of-the-network" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>Features are standardised robustly (#49): a few extreme values (beyond 10 robust SD, under 1 % of a column) are left out of the column’s mean and standard deviation, a missing (non-finite) value reads as the mean, and every standardised value is clipped to ±10. A crystal with a sentinel diffraction limit no longer stretches the scale of the healthy rows or reaches the network as a thousand-sigma input that makes the gradients non-finite. A warning names the columns with clipped values. Columns without such values are standardised as before.</p></li>
+<li><p>A crystal whose stream gives no finite diffraction limit (<code class="docutils literal notranslate"><span class="pre">diffraction_resolution_limit</span> <span class="pre">=</span> <span class="pre">0.00</span> <span class="pre">nm^-1</span> <span class="pre">or</span> <span class="pre">inf</span> <span class="pre">A</span></code>) has <code class="docutils literal notranslate"><span class="pre">resolution</span></code> NaN instead of 999 Å, from the stream parser and from the probixi database alike. The stream writer writes it back as <code class="docutils literal notranslate"><span class="pre">inf</span> <span class="pre">A</span></code>. Prepared stores that hold 999 Å need not be prepared again: the robust standardisation clips them.</p></li>
+</ul>
+</section>
+</section>
+<section id="v0-3-0">
+<span id="v030"></span><h2>v0.3.0<a class="headerlink" href="#v0-3-0" title="Link to this heading">¶</a></h2>
+<p>Checkpoints and prepared stores of 0.2.x load unchanged. Scripts may need changes (<code class="docutils literal notranslate"><span class="pre">-o</span></code> of <code class="docutils literal notranslate"><span class="pre">torchsx.merge</span></code>, <code class="docutils literal notranslate"><span class="pre">--merge-friedel</span></code>, <code class="docutils literal notranslate"><span class="pre">--miss-frac</span></code>), and merged values change.</p>
+<section id="command-line">
+<h3>Command line<a class="headerlink" href="#command-line" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">-o</span></code> of <code class="docutils literal notranslate"><span class="pre">torchsx.merge</span></code> is a directory, as in <code class="docutils literal notranslate"><span class="pre">torchsx.train</span></code>, holding <code class="docutils literal notranslate"><span class="pre">merged.mtz</span></code> (<code class="docutils literal notranslate"><span class="pre">merged_STATE.mtz</span></code>), its halves, <code class="docutils literal notranslate"><span class="pre">merged.metrics.json</span></code> and <code class="docutils literal notranslate"><span class="pre">merged.resources.json</span></code> (#43). <code class="docutils literal notranslate"><span class="pre">-o</span> <span class="pre">merged.mtz</span></code> now makes a directory <code class="docutils literal notranslate"><span class="pre">merged.mtz/</span></code>: give <code class="docutils literal notranslate"><span class="pre">-o</span> <span class="pre">.</span></code> instead.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--merge-friedel</span></code> is removed from <code class="docutils literal notranslate"><span class="pre">torchsx.train</span></code>, <code class="docutils literal notranslate"><span class="pre">torchsx.merge</span></code> and <code class="docutils literal notranslate"><span class="pre">torchsx.stats</span></code>: merging Friedel mates is the default, <code class="docutils literal notranslate"><span class="pre">--no-merge-friedel</span></code> stays.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--miss-frac</span></code> is removed, with the miss component it set and the hidden detector-outlier component (<code class="docutils literal notranslate"><span class="pre">--outlier-frac</span></code>): the scatter model is the four-component Gaussian mixture alone (#48). Checkpoints trained with either component still load, and <code class="docutils literal notranslate"><span class="pre">torchsx.merge</span></code> leaves it out.</p></li>
+</ul>
+</section>
+<section id="new">
+<h3>New<a class="headerlink" href="#new" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">torchsx.train</span> <span class="pre">--resume</span> <span class="pre">CKPT</span></code> trains <code class="docutils literal notranslate"><span class="pre">--steps</span></code> more updates from a <code class="docutils literal notranslate"><span class="pre">best.pt</span></code> or <code class="docutils literal notranslate"><span class="pre">last.pt</span></code>, with a new optimizer. Model and measurement settings come from the checkpoint, so options that define a new model are refused; without <code class="docutils literal notranslate"><span class="pre">--seed</span></code> the run keeps the checkpoint’s seed and validation crystals. The prepared store next to the checkpoint is reused.</p></li>
+<li><p>The merged MTZs carry a <code class="docutils literal notranslate"><span class="pre">MULTIPLICITY</span></code> column (<code class="docutils literal notranslate"><span class="pre">MULTIPLICITY(+)</span></code> and <code class="docutils literal notranslate"><span class="pre">MULTIPLICITY(-)</span></code> with <code class="docutils literal notranslate"><span class="pre">--no-merge-friedel</span></code>), and <code class="docutils literal notranslate"><span class="pre">torchsx.merge-stats</span></code> reports the mean multiplicity per shell.</p></li>
+</ul>
+</section>
+<section id="training-with-several-states">
+<h3>Training with several states<a class="headerlink" href="#training-with-several-states" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">--warmup</span></code>, the validation interval and <code class="docutils literal notranslate"><span class="pre">--average-last</span></code> count updates of the run, as <code class="docutils literal notranslate"><span class="pre">--steps</span></code> always did, instead of updates per state. Runs with one state are unchanged. Before, a default run of 400 updates spent all of them in warm-up from 16 states on, was validated only at its end from 4 states on, and could average its last 80 updates. To get the old behaviour, multiply <code class="docutils literal notranslate"><span class="pre">--warmup</span></code> and <code class="docutils literal notranslate"><span class="pre">--average-last</span></code> by the number of states.</p>
+</section>
+<section id="merged-values">
+<h3>Merged values<a class="headerlink" href="#merged-values" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>The Wilson surface is solved, not trained: every training batch, and every merge, solves the coefficients that maximise the marginal likelihood of its own observations. A merge of other data, or of a state the network was not trained on, gets the prior of its own observations. The coefficients stored in older checkpoints are where the merge starts.</p></li>
+<li><p>The fold encoder runs its blocks in bf16 under autocast, with fused QKV projections; the geometry correction stays in float32 (#46). <code class="docutils literal notranslate"><span class="pre">TORCHSX_PEER_BF16=0</span></code> turns it off.</p></li>
+<li><p>The flat CC1/2 of <code class="docutils literal notranslate"><span class="pre">torchsx.merge-stats</span></code> takes each reflection’s local trend from a plane through its 32 nearest reflections in reciprocal space. Halves that agree to a few percent now read close to zero in every shell instead of 0.3 to 0.7. The neighbour search is 4 to 8 times faster.</p></li>
+</ul>
+</section>
+<section id="speed-and-memory">
+<h3>Speed and memory<a class="headerlink" href="#speed-and-memory" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>A merge caches each crystal’s predictions on its first pass and reuses them for the later passes and both halves, instead of running the encoder up to eight times per crystal (#46). The cache spills to <code class="docutils literal notranslate"><span class="pre">/scratch/$USER</span></code> or <code class="docutils literal notranslate"><span class="pre">$TMPDIR</span></code> above 1.5 GiB.</p></li>
+<li><p>A merge reads at most 2 million observations per batch, lowering its device memory.</p></li>
+<li><p>Retuned Triton posterior-node kernel: about 17% faster backward pass, 22% faster locate scan.</p></li>
+<li><p>Batch buffers are reused by the store, fixing host memory growth of one batch per update with torch 2.13 on aarch64, which on hosts with <code class="docutils literal notranslate"><span class="pre">zone_reclaim_mode</span></code> set slowed updates from seconds to minutes.</p></li>
+<li><p>The options shared by <code class="docutils literal notranslate"><span class="pre">torchsx.train</span></code> and <code class="docutils literal notranslate"><span class="pre">torchsx.merge</span></code>, and checkpoint loading, live in <code class="docutils literal notranslate"><span class="pre">torchsx.cli._pipeline</span></code>.</p></li>
+</ul>
+</section>
+</section>
+<section id="v0-2-4">
+<span id="v024"></span><h2>v0.2.4<a class="headerlink" href="#v0-2-4" title="Link to this heading">¶</a></h2>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">--prior</span> <span class="pre">none</span></code> is removed (#24). Runs with the default Wilson prior are unaffected. The flat prior was never a usable option: its posterior has no upper bound, so for weak reflections it could run off the top of the integration grid, with F at the grid ceiling and a standard deviation near zero. <code class="docutils literal notranslate"><span class="pre">--prior</span></code> accepts only <code class="docutils literal notranslate"><span class="pre">wilson</span></code> and stays for existing scripts. <code class="docutils literal notranslate"><span class="pre">torchsx.merge</span></code> refuses a checkpoint trained with <code class="docutils literal notranslate"><span class="pre">--prior</span> <span class="pre">none</span></code>.</p></li>
+<li><p>TorchRef 0.8 (<code class="docutils literal notranslate"><span class="pre">&gt;=0.8.1,&lt;0.9</span></code>). torchsx’s use of it is unchanged: 0.8 drops the <code class="docutils literal notranslate"><span class="pre">verbose</span></code> arguments of its readers and of <code class="docutils literal notranslate"><span class="pre">ReflectionData</span></code>, which torchsx never passed, and reports through <code class="docutils literal notranslate"><span class="pre">logging</span></code> instead of <code class="docutils literal notranslate"><span class="pre">print</span></code> and <code class="docutils literal notranslate"><span class="pre">warnings</span></code>. The one visible difference is that writing the merged MTZ no longer prints TorchRef’s “✓ Wrote … MTZ” summary; torchsx’s own summary stays.</p></li>
+<li><p>A state can come from several streams: <code class="docutils literal notranslate"><span class="pre">--split</span></code> names repeat, a <code class="docutils literal notranslate"><span class="pre">--split</span></code> path may be a glob pattern, and several unnamed streams are one data set.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--split-file</span></code> labels the frames of any number of streams, and an event of <code class="docutils literal notranslate"><span class="pre">*</span></code> names every frame of a file.</p></li>
+<li><p>Patterns a split file assigns to no state no longer stop the run: by default they train the network, with their share of the updates, and are merged into nothing; <code class="docutils literal notranslate"><span class="pre">--unassigned</span> <span class="pre">drop</span></code> or <code class="docutils literal notranslate"><span class="pre">error</span></code> chooses otherwise.</p></li>
+<li><p>The prepared store carries no states; they are assigned when it is opened. Other state names, another split file or another <code class="docutils literal notranslate"><span class="pre">--unassigned</span></code> reuse the store, so <code class="docutils literal notranslate"><span class="pre">torchsx.merge</span></code> can merge a run’s data into new states without preparing it again. Prepared caches of earlier versions are rebuilt.</p></li>
+<li><p>A frame in several states is stored once and is a member of each, instead of being prepared once per state.</p></li>
+<li><p>The merge’s report of the sum-of-spots tether is opt-in (<code class="docutils literal notranslate"><span class="pre">--tether-report</span></code>, off by default). It fits all of a state’s observations at once, at about 100 bytes of device memory each, and set the GPU peak of large merges; the merged intensities never depended on it.</p></li>
+<li><p>The compile dry run of the fold encoder holds one pass at a time, and an evaluation on flex attention dry-runs only the checkpointed pass it uses. Before, the dry run of the first evaluation held a plain pass with its autograd graph while it ran the checkpointed one, and set the device memory peak of training.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">SFXStream.completeness()</span></code> and <code class="docutils literal notranslate"><span class="pre">.multiplicity()</span></code> work again: they imported a TorchRef module that does not exist and failed on every call. Both now count unique reflections in the stream’s space group with Friedel mates merged, whether or not the stream was symmetrized; completeness leaves out systematic absences, and the shells are equal in <code class="docutils literal notranslate"><span class="pre">1/d^3</span></code> over the observed resolution range in the median cell.</p></li>
+</ul>
+</section>
+<section id="v0-2-3">
+<span id="v023"></span><h2>v0.2.3<a class="headerlink" href="#v0-2-3" title="Link to this heading">¶</a></h2>
+<ul class="simple">
+<li><p>torch 2.7 to 2.14 instead of 2.9 only: on 2.11 to 2.13 the fold encoder compiles with inductor’s coalescing analysis and mix-order reduction off, the two passes that fail on it.</p></li>
+<li><p>The fold encoder is compiled on its first block before training or merging; where torch cannot compile it, it runs uncompiled with a warning, and <code class="docutils literal notranslate"><span class="pre">training_summary.json</span></code> records <code class="docutils literal notranslate"><span class="pre">compiled</span></code>.</p></li>
+</ul>
+</section>
+<section id="v0-2-2">
+<span id="v022"></span><h2>v0.2.2<a class="headerlink" href="#v0-2-2" title="Link to this heading">¶</a></h2>
+<ul class="simple">
+<li><p>Pin torch 2.9, the version the compiled fold encoder is known to train with. 0.2.1 only excluded torch 2.13, so it installs torch 2.12.1; torch 2.11 fails as well. On 0.2.1, <code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">&quot;torch==2.9.*&quot;</span></code> pins it by hand.</p></li>
+</ul>
+</section>
+<section id="v0-2-1">
+<span id="v021"></span><h2>v0.2.1<a class="headerlink" href="#v0-2-1" title="Link to this heading">¶</a></h2>
+<ul class="simple">
+<li><p>Exclude torch 2.13: its compiler fails on the fold encoder’s backward pass (<code class="docutils literal notranslate"><span class="pre">InductorError:</span> <span class="pre">CantSplit</span> <span class="pre">...</span> <span class="pre">not</span> <span class="pre">divisible</span> <span class="pre">by</span> <span class="pre">...</span></code>) on any GPU. Without the upgrade, <code class="docutils literal notranslate"><span class="pre">TORCHSX_PEER_COMPILE=0</span></code> avoids it, at some speed.</p></li>
+</ul>
+</section>
+<section id="v0-2-0">
+<span id="v020"></span><h2>v0.2.0<a class="headerlink" href="#v0-2-0" title="Link to this heading">¶</a></h2>
+<p>Nothing is backwards compatible with 0.1.0: retrain, and rebuild prepared caches.</p>
+<ul class="simple">
+<li><p>Fold transformer scale encoder with per-crystal geometry correction (#9, #16)</p></li>
+<li><p>Sum-of-spots tether: merged intensities follow the sum of the spots at every resolution (#12)</p></li>
+<li><p>Pseudo-translation search on by default: structured Wilson prior and phase classes for tNCS and lattice translocation defects (#14)</p></li>
+<li><p>Mean of the last updates when training oscillates (<code class="docutils literal notranslate"><span class="pre">--average-last</span></code>, #15)</p></li>
+<li><p>Four-component Gaussian-mixture scatter model (#10)</p></li>
+<li><p>probixi DuckDB runs as input (Ryan O’Dea, #7)</p></li>
+<li><p>On-disk prepared store: training and merging read batches from disk (#3)</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">torchsx.merge-stats</span></code> takes run directories and reports flat CC1/2 (#4, #11)</p></li>
+</ul>
+</section>
+<section id="id1">
+<span id="010-2026-10-12"></span><h2>0.1.0 (2026-10-12)<a class="headerlink" href="#id1" title="Link to this heading">¶</a></h2>
+<p>Initial public release.</p>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          
+          <a class="prev-page" href="stats.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">Raw-distribution figures</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, Hans Peter Seidel
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">Changelog</a><ul>
+<li><a class="reference internal" href="#unreleased">Unreleased</a><ul>
+<li><a class="reference internal" href="#features-of-the-network">Features of the network</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#v0-3-0">v0.3.0</a><ul>
+<li><a class="reference internal" href="#command-line">Command line</a></li>
+<li><a class="reference internal" href="#new">New</a></li>
+<li><a class="reference internal" href="#training-with-several-states">Training with several states</a></li>
+<li><a class="reference internal" href="#merged-values">Merged values</a></li>
+<li><a class="reference internal" href="#speed-and-memory">Speed and memory</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#v0-2-4">v0.2.4</a></li>
+<li><a class="reference internal" href="#v0-2-3">v0.2.3</a></li>
+<li><a class="reference internal" href="#v0-2-2">v0.2.2</a></li>
+<li><a class="reference internal" href="#v0-2-1">v0.2.1</a></li>
+<li><a class="reference internal" href="#v0-2-0">v0.2.0</a></li>
+<li><a class="reference internal" href="#id1">0.1.0 (2026-10-12)</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="_static/documentation_options.js?v=f129cdf0"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/scripts/furo.js?v=46bd48cc"></script>
+    <script src="_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="_static/copybutton.js?v=fd10adb8"></script>
+    </body>
+</html>

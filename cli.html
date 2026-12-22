@@ -1,0 +1,884 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="./">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="genindex.html"><link rel="search" title="Search" href="search.html"><link rel="next" title="Merge statistics" href="merge_stats.html"><link rel="prev" title="Model reference" href="model_reference.html">
+        <link rel="prefetch" href="_static/torchsx-banner-light.png" as="image">
+        <link rel="prefetch" href="_static/torchsx-banner-dark.png" as="image">
+
+    <!-- Generated with Sphinx 9.2.0 and Furo 2025.12.19 -->
+        <title>Command-line reference - TorchSX 0.3.0</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo-extensions.css?v=8dab3a3b" />
+    <link rel="stylesheet" type="text/css" href="_static/custom.css?v=4b846aa5" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --color-brand-primary: #c9260d;
+  --color-brand-content: #c9260d;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #f2553a;
+  --color-brand-content: #f2553a;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #f2553a;
+  --color-brand-content: #f2553a;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="index.html"><div class="brand">TorchSX 0.3.0</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="index.html">
+  <div class="sidebar-logo-container">
+    <img class="sidebar-logo only-light" src="_static/torchsx-banner-light.png" alt="Light Logo"/>
+    <img class="sidebar-logo only-dark" src="_static/torchsx-banner-dark.png" alt="Dark Logo"/>
+  </div>
+  
+  
+</a><form class="sidebar-search-container" method="get" action="search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">User Guide</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="getting_started.html">Getting started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="how_it_works.html">How TorchSX works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="prior_and_shrinkage.html">The Wilson prior and prior shrinkage</a></li>
+<li class="toctree-l1"><a class="reference internal" href="evaluation.html">Evaluating merges and diagnostics</a></li>
+<li class="toctree-l1"><a class="reference internal" href="faq.html">Frequently asked questions</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Data sources</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="datasources/index.html">Data sources</a></li>
+<li class="toctree-l1"><a class="reference internal" href="datasources/crystfel.html">CrystFEL (<code class="docutils literal notranslate"><span class="pre">.stream</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="datasources/probixi.html">probixi (<code class="docutils literal notranslate"><span class="pre">.duckdb</span></code>)</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Reference</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="model_reference.html">Model reference</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">Command-line reference</a></li>
+<li class="toctree-l1"><a class="reference internal" href="merge_stats.html">Merge statistics</a></li>
+<li class="toctree-l1"><a class="reference internal" href="stats.html">Raw-distribution figures</a></li>
+<li class="toctree-l1"><a class="reference internal" href="changelog.html">Changelog</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="view-this-page">
+  <a class="muted-link" href="https://github.com/HatPdotS/TorchSX/blob/master/docs/cli.md?plain=true" title="View this page">
+    <svg><use href="#svg-eye"></use></svg>
+    <span class="visually-hidden">View this page</span>
+  </a>
+</div><div class="edit-this-page">
+  <a class="muted-link" href="https://github.com/HatPdotS/TorchSX/edit/master/docs/cli.md" rel="edit" title="Edit this page">
+    <svg><use href="#svg-pencil"></use></svg>
+    <span class="visually-hidden">Edit this page</span>
+  </a>
+</div><div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section class="tex2jax_ignore mathjax_ignore" id="command-line-reference">
+<h1>Command-line reference<a class="headerlink" href="#command-line-reference" title="Link to this heading">¶</a></h1>
+<p><code class="docutils literal notranslate"><span class="pre">torchsx.train</span></code> trains the scaling network on one or more streams and merges
+them with it. <code class="docutils literal notranslate"><span class="pre">torchsx.merge</span></code> merges streams with an already trained network.
+Both take the same input and measurement options. See
+<a class="reference internal" href="how_it_works.html"><span class="std std-doc">How TorchSX works</span></a>,
+<a class="reference internal" href="prior_and_shrinkage.html"><span class="std std-doc">The Wilson prior and prior shrinkage</span></a>,
+<a class="reference internal" href="evaluation.html"><span class="std std-doc">Evaluating merges</span></a> and <a class="reference internal" href="faq.html"><span class="std std-doc">FAQ</span></a>.</p>
+<section id="torchsx-train">
+<span id="torchsxtrain"></span><h2>torchsx.train<a class="headerlink" href="#torchsx-train" title="Link to this heading">¶</a></h2>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>torchsx.train<span class="w"> </span>STREAM<span class="w"> </span>--spacegroup<span class="w"> </span>SG<span class="w"> </span>-o<span class="w"> </span>RUN<span class="w"> </span><span class="o">[</span>options<span class="o">]</span>
+torchsx.train<span class="w"> </span>--split<span class="w"> </span><span class="nv">NAME</span><span class="o">=</span>PATH<span class="w"> </span>--split<span class="w"> </span><span class="nv">NAME</span><span class="o">=</span>PATH<span class="w"> </span>--spacegroup<span class="w"> </span>SG<span class="w"> </span>-o<span class="w"> </span>RUN<span class="w"> </span><span class="o">[</span>options<span class="o">]</span>
+</pre></div>
+</div>
+<section id="inputs">
+<h3>Inputs<a class="headerlink" href="#inputs" title="Link to this heading">¶</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Option</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p></p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">STREAM</span></code></p></td>
+<td><p></p></td>
+<td><p><a class="reference internal" href="datasources/crystfel.html"><span class="std std-doc">CrystFEL</span></a> <code class="docutils literal notranslate"><span class="pre">.stream</span></code>, a prepared <code class="docutils literal notranslate"><span class="pre">.sfx</span></code>, or a <a class="reference internal" href="datasources/probixi.html"><span class="std std-doc">probixi</span></a> <code class="docutils literal notranslate"><span class="pre">.duckdb</span></code> run (see <a class="reference internal" href="datasources/index.html"><span class="std std-doc">Data sources</span></a>). Several streams form one data set.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--split</span> <span class="pre">NAME=PATH</span></code></p></td>
+<td><p></p></td>
+<td><p>A stream of the state <code class="docutils literal notranslate"><span class="pre">NAME</span></code>; repeatable. Streams of the same name form one state, and <code class="docutils literal notranslate"><span class="pre">PATH</span></code> may be a quoted glob pattern. Each state is merged on its own.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--split-file</span> <span class="pre">FILE</span></code></p></td>
+<td><p></p></td>
+<td><p>States for the frames of the streams (see <a class="reference internal" href="#states">States</a>).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--unassigned</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">train</span></code></p></td>
+<td><p>Patterns <code class="docutils literal notranslate"><span class="pre">--split-file</span></code> assigns to no state: <code class="docutils literal notranslate"><span class="pre">train</span></code> on them without merging them, <code class="docutils literal notranslate"><span class="pre">drop</span></code> them from both, or refuse the input with <code class="docutils literal notranslate"><span class="pre">error</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--spacegroup</span> <span class="pre">SG</span></code></p></td>
+<td><p></p></td>
+<td><p>Space group, e.g. <code class="docutils literal notranslate"><span class="pre">'P</span> <span class="pre">63'</span></code>. Required for <code class="docutils literal notranslate"><span class="pre">.stream</span></code> input.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--dmin</span></code>, <code class="docutils literal notranslate"><span class="pre">--dmax</span></code></p></td>
+<td><p>all</p></td>
+<td><p>High- and low-resolution cut in Å.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--no-merge-friedel</span></code></p></td>
+<td><p>merge</p></td>
+<td><p>Keep Friedel mates apart; the MTZs then carry (+) and (−) columns.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="measurement">
+<h3>Measurement<a class="headerlink" href="#measurement" title="Link to this heading">¶</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Option</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p></p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--int-radius</span> <span class="pre">R_PEAK,R_GAP,R_BG</span></code></p></td>
+<td><p>from the stream</p></td>
+<td><p>The integration radii in pixels, as given to indexamajig.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--gain</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">auto</span></code></p></td>
+<td><p>Detector gain in ADU per photon (see <a class="reference internal" href="#gain">Gain</a>).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--detector-noise</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">off</span></code></p></td>
+<td><p>Learned detector variance A + B (λ + σ<sub>b</sub>²): <code class="docutils literal notranslate"><span class="pre">auto</span></code> fits one global B when the gain was calibrated, <code class="docutils literal notranslate"><span class="pre">panel</span></code> fits it per detector panel.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--noise-terms</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">AB</span></code></p></td>
+<td><p>With <code class="docutils literal notranslate"><span class="pre">--detector-noise</span> <span class="pre">panel</span></code>: which of A and B are fitted. B alone is a per-panel gain correction.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="training">
+<h3>Training<a class="headerlink" href="#training" title="Link to this heading">¶</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Option</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p></p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--steps</span> <span class="pre">N</span></code></p></td>
+<td><p>400</p></td>
+<td><p>Optimizer updates in total, divided evenly over the states (see <a class="reference internal" href="#states">States</a> for patterns of no state).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--resume</span> <span class="pre">CKPT</span></code></p></td>
+<td><p></p></td>
+<td><p>Start from the network of an earlier run’s <code class="docutils literal notranslate"><span class="pre">best.pt</span></code> or <code class="docutils literal notranslate"><span class="pre">last.pt</span></code> and train <code class="docutils literal notranslate"><span class="pre">--steps</span></code> more updates (see <a class="reference internal" href="#continuing-a-run">Continuing a run</a>).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--redundancy</span> <span class="pre">N</span></code></p></td>
+<td><p>100</p></td>
+<td><p>Target observations per reflection in a batch.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--warmup</span> <span class="pre">N</span></code></p></td>
+<td><p>25</p></td>
+<td><p>Learning-rate warm-up, in updates: the first N of <code class="docutils literal notranslate"><span class="pre">--steps</span></code>, whatever the number of states.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--lr-schedule</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">constant</span></code></p></td>
+<td><p>Learning rate after the warm-up: <code class="docutils literal notranslate"><span class="pre">constant</span></code>, or <code class="docutils literal notranslate"><span class="pre">cosine</span></code> decay to zero at the last update.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--average-last</span> <span class="pre">N</span></code></p></td>
+<td><p>5</p></td>
+<td><p>When the last N updates oscillate, validate, checkpoint and merge the mean of the network after each of them; 0 uses the last update alone.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--prior</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">wilson</span></code></p></td>
+<td><p>Intensity prior: <code class="docutils literal notranslate"><span class="pre">wilson</span></code>, the only one (see <a class="reference internal" href="#intensity-prior">Intensity prior</a>).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--tether</span> <span class="pre">TERMS</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">gauge</span></code></p></td>
+<td><p>Directions the likelihood leaves to the model, held at the raw counts; <code class="docutils literal notranslate"><span class="pre">none</span></code> turns it off (see <a class="reference internal" href="#sum-of-spots-tether">Sum-of-spots tether</a>).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--pseudo-translation</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">auto</span></code></p></td>
+<td><p>Finds translational pseudo-symmetry in the data and, with a dominant translation, handles its classes of reflections; <code class="docutils literal notranslate"><span class="pre">off</span></code> skips the search (see <a class="reference internal" href="#pseudo-translation">Pseudo-translation</a>).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--seed</span> <span class="pre">N</span></code></p></td>
+<td><p>0</p></td>
+<td><p>Network initialization, validation crystals and batch sampling. With <code class="docutils literal notranslate"><span class="pre">--resume</span></code>: the checkpoint’s seed.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--device</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">cuda</span></code> if available</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">cuda</span></code> or <code class="docutils literal notranslate"><span class="pre">cpu</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="output">
+<h3>Output<a class="headerlink" href="#output" title="Link to this heading">¶</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Option</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p></p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">-o</span></code>, <code class="docutils literal notranslate"><span class="pre">--out</span> <span class="pre">RUN</span></code></p></td>
+<td><p></p></td>
+<td><p>Run directory.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--no-merge</span></code></p></td>
+<td><p></p></td>
+<td><p>Stop after saving the checkpoints, for a separate <code class="docutils literal notranslate"><span class="pre">torchsx.merge</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--tether-report</span></code></p></td>
+<td><p>off</p></td>
+<td><p>Report the tether’s terms over each state’s merged observations in <code class="docutils literal notranslate"><span class="pre">merged.metrics.json</span></code> (see <a class="reference internal" href="#sum-of-spots-tether">Sum-of-spots tether</a>).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--free-from</span> <span class="pre">FILE</span></code></p></td>
+<td><p>5 % new</p></td>
+<td><p>Copy the free set from an <code class="docutils literal notranslate"><span class="pre">.mtz</span></code> (<code class="docutils literal notranslate"><span class="pre">R-free-flags</span></code> or <code class="docutils literal notranslate"><span class="pre">FreeR_flag</span></code>), or a <code class="docutils literal notranslate"><span class="pre">.pkl</span></code> of <code class="docutils literal notranslate"><span class="pre">{(h,</span> <span class="pre">k,</span> <span class="pre">l):</span> <span class="pre">flag}</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--cache</span> <span class="pre">DIR</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">RUN/prepared</span></code></p></td>
+<td><p>Where the prepared observations are stored. The store depends on the inputs and the measurement settings, not on the states. With <code class="docutils literal notranslate"><span class="pre">--resume</span></code>, the store next to the checkpoint is used when there is one.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">torchsx.train</span> <span class="pre">--help</span></code> lists the same options.</p>
+</section>
+<section id="how-a-run-proceeds">
+<h3>How a run proceeds<a class="headerlink" href="#how-a-run-proceeds" title="Link to this heading">¶</a></h3>
+<ol class="arabic simple">
+<li><p>The streams are parsed block by block, converted to photons with the
+selected gain and written to the store <code class="docutils literal notranslate"><span class="pre">prepared/</span></code>, one crystal’s
+observations after the other.</p></li>
+<li><p>5 % of the crystals of the first state are held out for validation.</p></li>
+<li><p>The network is trained for <code class="docutils literal notranslate"><span class="pre">--steps</span></code> updates. Each batch holds crystals of
+one state, and the states take turns: 400 updates over two states give 200
+per state.</p></li>
+<li><p>Every 100 updates and at the end, the validation crystals are scored and
+the checkpoints written: <code class="docutils literal notranslate"><span class="pre">best.pt</span></code> keeps the network at the lowest
+validation loss, <code class="docutils literal notranslate"><span class="pre">last.pt</span></code> the network at the latest of these points. At a
+constant learning rate, consecutive updates scatter around the optimum.
+When the last <code class="docutils literal notranslate"><span class="pre">--average-last</span></code> updates do (each gradient points back
+against the step before it), both checkpoints hold the mean of the network
+after each of them, so the merge does not inherit that scatter; otherwise
+they hold the latest update. The window is in updates of the run, whatever
+the number of states. The validation line in the log says which. Training itself continues from the
+latest update.</p></li>
+<li><p>With <code class="docutils literal notranslate"><span class="pre">best.pt</span></code>, all crystals of each state are merged into <code class="docutils literal notranslate"><span class="pre">merged.mtz</span></code>, and
+each half of the crystals into <code class="docutils literal notranslate"><span class="pre">merged_half1.mtz</span></code> and <code class="docutils literal notranslate"><span class="pre">merged_half2.mtz</span></code>.
+<code class="docutils literal notranslate"><span class="pre">merged.metrics.json</span></code> records CC<sub>1/2</sub> and R<sub>split</sub> between
+the halves.</p></li>
+</ol>
+<p>The halves share the network. For independent merges, train two runs on
+disjoint sets of patterns (see <a class="reference internal" href="evaluation.html#internal-halves-versus-independent-halves"><span class="std std-ref">Evaluating merges</span></a>).</p>
+</section>
+<section id="continuing-a-run">
+<h3>Continuing a run<a class="headerlink" href="#continuing-a-run" title="Link to this heading">¶</a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>torchsx.train<span class="w"> </span>STREAM<span class="w"> </span>--resume<span class="w"> </span>RUN/last.pt<span class="w"> </span>-o<span class="w"> </span>RUN2<span class="w"> </span>--steps<span class="w"> </span><span class="m">400</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">--resume</span></code> starts from a checkpoint instead of a new network and trains
+<code class="docutils literal notranslate"><span class="pre">--steps</span></code> more updates. The checkpoint holds the network and what was fitted
+with it, not the optimizer: the run starts a new optimizer, with its warm-up.
+<code class="docutils literal notranslate"><span class="pre">last.pt</span></code> continues from the end of a run and <code class="docutils literal notranslate"><span class="pre">best.pt</span></code> from its best
+validation loss.</p>
+<p>The checkpoint supplies what it supplies to <code class="docutils literal notranslate"><span class="pre">torchsx.merge</span></code>: the model,
+the detector noise, the tether, the pseudo-translation classes
+and the measurement settings. The Wilson surface is not among them: every
+batch solves it on its own observations (see <a class="reference internal" href="#intensity-prior">Intensity prior</a>),
+so the run starts from the Wilson fit to its data like any other. The options
+that define a new model
+(<code class="docutils literal notranslate"><span class="pre">--detector-noise</span></code>, <code class="docutils literal notranslate"><span class="pre">--noise-terms</span></code>, <code class="docutils literal notranslate"><span class="pre">--tether</span></code>,
+<code class="docutils literal notranslate"><span class="pre">--pseudo-translation</span></code>) are therefore refused with <code class="docutils literal notranslate"><span class="pre">--resume</span></code>; the input,
+measurement and training options work as in any run. The streams are given
+again and may be the same data, more of it, or other states.</p>
+<p>Without <code class="docutils literal notranslate"><span class="pre">--seed</span></code> the run takes the checkpoint’s seed and so holds out the same
+validation crystals; with another seed it would validate on crystals the
+network has trained on, and says so. Batches are drawn on from where the
+checkpoint’s run had come to, not over the same ones again. The validation of
+the starting network counts for <code class="docutils literal notranslate"><span class="pre">best.pt</span></code>, so <code class="docutils literal notranslate"><span class="pre">best.pt</span></code> is never worse on the
+validation crystals than the checkpoint the run started from. <code class="docutils literal notranslate"><span class="pre">run.json</span></code>
+records the checkpoint and the number of updates its network has had.</p>
+<p>Give a new run directory to keep the earlier run’s checkpoints and merge: with
+the same directory, <code class="docutils literal notranslate"><span class="pre">best.pt</span></code>, <code class="docutils literal notranslate"><span class="pre">last.pt</span></code> and the merged files are replaced.
+The prepared store next to the checkpoint is reused, so the data are not
+prepared again.</p>
+</section>
+</section>
+<section id="torchsx-merge">
+<span id="torchsxmerge"></span><h2>torchsx.merge<a class="headerlink" href="#torchsx-merge" title="Link to this heading">¶</a></h2>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>torchsx.merge<span class="w"> </span>RUN/best.pt<span class="w"> </span>STREAM<span class="w"> </span>-o<span class="w"> </span>OUT
+torchsx.merge<span class="w"> </span>RUN/best.pt<span class="w"> </span>--split<span class="w"> </span><span class="nv">dark</span><span class="o">=</span>dark.stream<span class="w"> </span>--split<span class="w"> </span><span class="nv">light</span><span class="o">=</span>light.stream<span class="w"> </span>-o<span class="w"> </span>OUT
+</pre></div>
+</div>
+<p>Merges the given streams with a trained network. The checkpoint supplies the
+network, the measurement settings (radii, gain, detector noise) and the seed
+for the halves; each state’s Wilson surface is solved on the observations
+being merged (see <a class="reference internal" href="#intensity-prior">Intensity prior</a>); <code class="docutils literal notranslate"><span class="pre">--int-radius</span></code>, <code class="docutils literal notranslate"><span class="pre">--gain</span></code> and
+<code class="docutils literal notranslate"><span class="pre">--no-merge-friedel</span></code> override them. <code class="docutils literal notranslate"><span class="pre">--tether-report</span></code> adds the tether’s report. The streams can be the training data, more
+data from the same experiment, or other states. Merging the training data
+reproduces the merge written by <code class="docutils literal notranslate"><span class="pre">torchsx.train</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">-o</span></code> is a directory, as in <code class="docutils literal notranslate"><span class="pre">torchsx.train</span></code>. With one state it gets <code class="docutils literal notranslate"><span class="pre">merged.mtz</span></code>, its two halves and
+<code class="docutils literal notranslate"><span class="pre">merged.metrics.json</span></code>. With several states each gets its own set:
+<code class="docutils literal notranslate"><span class="pre">merged_dark.mtz</span></code>, <code class="docutils literal notranslate"><span class="pre">merged_dark_half1.mtz</span></code>, and so on. <code class="docutils literal notranslate"><span class="pre">merged.resources.json</span></code>
+records the time and GPU memory of each phase.</p>
+<p>The network is run once per crystal: its predictions are kept from the first
+pass over the data and reused by the later passes and both halves.</p>
+</section>
+<section id="states">
+<h2>States<a class="headerlink" href="#states" title="Link to this heading">¶</a></h2>
+<p>States are subsets of the data that share the network but are merged
+separately, typically light and dark. The state label is not an input to the
+network.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>torchsx.train<span class="w"> </span>--split<span class="w"> </span><span class="nv">dark</span><span class="o">=</span>dark.stream<span class="w"> </span>--split<span class="w"> </span><span class="nv">light</span><span class="o">=</span>light.stream<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--spacegroup<span class="w"> </span><span class="s1">'P 63'</span><span class="w"> </span>--dmin<span class="w"> </span><span class="m">2</span>.0<span class="w"> </span>-o<span class="w"> </span>joint/
+</pre></div>
+</div>
+<p>A state can come from several streams: repeat its name, or give a glob
+pattern, quoted so that the shell leaves it to TorchSX. Several streams without
+a name are one data set.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>torchsx.train<span class="w"> </span>--split<span class="w"> </span><span class="nv">dark</span><span class="o">=</span>run1.stream<span class="w"> </span>--split<span class="w"> </span><span class="nv">dark</span><span class="o">=</span>run2.stream<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--split<span class="w"> </span><span class="nv">light</span><span class="o">=</span><span class="s1">'light_runs/*.stream'</span><span class="w"> </span>--spacegroup<span class="w"> </span><span class="s1">'P 63'</span><span class="w"> </span>--dmin<span class="w"> </span><span class="m">2</span>.0<span class="w"> </span>-o<span class="w"> </span>joint/
+torchsx.train<span class="w"> </span>run1.stream<span class="w"> </span>run2.stream<span class="w"> </span>--spacegroup<span class="w"> </span><span class="s1">'P 63'</span><span class="w"> </span>--dmin<span class="w"> </span><span class="m">2</span>.0<span class="w"> </span>-o<span class="w"> </span>pooled/
+</pre></div>
+</div>
+<p>The frames of one or more streams can instead be divided with <code class="docutils literal notranslate"><span class="pre">--split-file</span></code>,
+either a CrystFEL custom-split file (the one partialator takes as
+<code class="docutils literal notranslate"><span class="pre">--custom-split</span></code>) or a <code class="docutils literal notranslate"><span class="pre">.pt</span></code> tensor with one integer label per crystal after
+the resolution cut (−1: no state):</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>torchsx.train<span class="w"> </span>run1.stream<span class="w"> </span>run2.stream<span class="w"> </span>--split-file<span class="w"> </span>states.split<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--spacegroup<span class="w"> </span><span class="s1">'P 63'</span><span class="w"> </span>--dmin<span class="w"> </span><span class="m">2</span>.0<span class="w"> </span>-o<span class="w"> </span>joint/
+</pre></div>
+</div>
+<p>A custom-split file has three columns, <code class="docutils literal notranslate"><span class="pre">filename</span> <span class="pre">event</span> <span class="pre">dataset</span></code>:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="o">/</span><span class="n">data</span><span class="o">/</span><span class="n">run1</span><span class="o">.</span><span class="n">h5</span>  <span class="o">//</span><span class="mi">0</span>  <span class="n">dark</span>
+<span class="o">/</span><span class="n">data</span><span class="o">/</span><span class="n">run1</span><span class="o">.</span><span class="n">h5</span>  <span class="o">//</span><span class="mi">1</span>  <span class="n">light</span>
+<span class="o">/</span><span class="n">data</span><span class="o">/</span><span class="n">run2</span><span class="o">.</span><span class="n">h5</span>  <span class="o">*</span>    <span class="n">light</span>      <span class="c1"># every frame of run2.h5</span>
+</pre></div>
+</div>
+<p>An event of <code class="docutils literal notranslate"><span class="pre">*</span></code> names every frame of the file. A frame listed under several
+dataset names is a member of each of those states: it is stored once, drawn
+into the batches of each and merged into each, so states may overlap or
+contain one another (every light frame next to each delay, say). A repeated
+identical row counts once. States from a split file are ordered by name,
+states from <code class="docutils literal notranslate"><span class="pre">--split</span></code> in the order first given. The first state supplies the
+validation crystals, which are held out of the training of every state.</p>
+<p>Patterns the split file assigns to no state are kept by default
+(<code class="docutils literal notranslate"><span class="pre">--unassigned</span> <span class="pre">train</span></code>): the state label is not an input to the network, so
+they train it like any other pattern, and they are merged into no MTZ. Their
+batches take the share of the updates that they have of the training crystals,
+spread evenly over the run; the states take turns over the rest. With 400
+updates, two states and a tenth of the crystals unassigned, that is 40 updates
+on the unassigned patterns and 180 per state. <code class="docutils literal notranslate"><span class="pre">--unassigned</span> <span class="pre">drop</span></code> neither
+trains on them nor merges them, and <code class="docutils literal notranslate"><span class="pre">--unassigned</span> <span class="pre">error</span></code> stops when there are
+any. <code class="docutils literal notranslate"><span class="pre">torchsx.merge</span></code> takes the choice from the checkpoint.</p>
+<p>The prepared store holds every crystal of the inputs once and no state; the
+states are assigned each time it is opened. The same streams with other names,
+another split file or another <code class="docutils literal notranslate"><span class="pre">--unassigned</span></code> therefore reuse the store, in
+<code class="docutils literal notranslate"><span class="pre">torchsx.train</span></code> and in <code class="docutils literal notranslate"><span class="pre">torchsx.merge</span></code>:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>torchsx.merge<span class="w"> </span>joint/best.pt<span class="w"> </span>combined.stream<span class="w"> </span>--split-file<span class="w"> </span>by_delay.split<span class="w"> </span>-o<span class="w"> </span>by_delay/
+</pre></div>
+</div>
+<p>This merges the training data into the states of <code class="docutils literal notranslate"><span class="pre">by_delay.split</span></code> without
+preparing it again. Every state has the Wilson surface of its own
+observations, whether or not the network was trained with it. Because the store holds all crystals,
+dropped patterns still count in what is formed from the whole store before
+training: the reflection list, the gain calibration and the start values.</p>
+</section>
+<section id="probixi-input">
+<h2>probixi input<a class="headerlink" href="#probixi-input" title="Link to this heading">¶</a></h2>
+<p>A probixi <code class="docutils literal notranslate"><span class="pre">.duckdb</span></code> run carries per-disk pixel counts (<code class="docutils literal notranslate"><span class="pre">n_pixels</span></code>), clipped
+disks, noise-model backgrounds and variances, per-crystal diagnostics,
+per-frame photon energies, and a default <code class="docutils literal notranslate"><span class="pre">--dmin</span></code> at the 10th percentile of
+the crystals’ diffraction limits. See <a class="reference internal" href="datasources/probixi.html"><span class="std std-doc">probixi (<code class="docutils literal notranslate"><span class="pre">.duckdb</span></code>)</span></a>
+for the full specification and unit mapping.</p>
+</section>
+<section id="gain">
+<h2>Gain<a class="headerlink" href="#gain" title="Link to this heading">¶</a></h2>
+<p>TorchSX models the data in photons, so the gain matters: a wrong gain
+misstates the counting noise. <code class="docutils literal notranslate"><span class="pre">--gain</span></code> takes:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Value</p></th>
+<th class="head"><p></p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">auto</span></code></p></td>
+<td><p>Estimate the gain from the data and compare it with the gain in the stream. Keep the stream’s gain unless the two differ by more than 50 %.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">trust_input</span></code></p></td>
+<td><p>Use the stream’s gain.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">calibrate</span></code></p></td>
+<td><p>Use the estimate; fail if there is none.</p></td>
+</tr>
+<tr class="row-odd"><td><p>a number</p></td>
+<td><p>Use this gain in ADU per photon.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The estimate fits a truncated normal to the core of the negative integrated
+intensities, whose spread is set by the counting noise. It is biased, hence
+the 50 % tolerance. <code class="docutils literal notranslate"><span class="pre">auto</span></code> uses the stream’s gain when no estimate is possible and the
+estimate when the stream has no gain. The selected gain and the reason for it
+are printed and recorded in <code class="docutils literal notranslate"><span class="pre">run.json</span></code>.</p>
+<p>Integration radii come from <code class="docutils literal notranslate"><span class="pre">--int-radius</span></code>, else the checkpoint, else the
+indexamajig command recorded in the stream. Omitted indexamajig options take
+their CrystFEL defaults (<a class="reference external" href="https://www.desy.de/~twhite/crystfel/manual-indexamajig.html">indexamajig manual</a>),
+including radii <code class="docutils literal notranslate"><span class="pre">4,5,7</span></code>. Ring integration without centring is supported; other
+integration modes are rejected. With <code class="docutils literal notranslate"><span class="pre">grad</span></code>, CrystFEL subtracts a background
+plane fitted to the background ring instead of the ring’s mean; TorchSX then
+prints a warning and uses the mean-background noise model as an approximation.</p>
+</section>
+<section id="free-set">
+<h2>Free set<a class="headerlink" href="#free-set" title="Link to this heading">¶</a></h2>
+<p>Each MTZ carries <code class="docutils literal notranslate"><span class="pre">R-free-flags</span></code> (0 = free, 1 = work). By default 5 % of the
+reflections are drawn with a fixed seed, independent of <code class="docutils literal notranslate"><span class="pre">--seed</span></code>. To compare
+refinements of different merges, give them the same free set with
+<code class="docutils literal notranslate"><span class="pre">--free-from</span> <span class="pre">earlier.mtz</span></code>. Friedel mates always share a flag.</p>
+</section>
+<section id="intensity-prior">
+<h2>Intensity prior<a class="headerlink" href="#intensity-prior" title="Link to this heading">¶</a></h2>
+<p>Each state has a Wilson prior whose mean intensity is a
+smooth surface over reciprocal space: Chebyshev polynomials in resolution plus
+the anisotropy terms of the space group. Its coefficients are the ones under
+which the observations at hand are most probable, by the same marginal
+likelihood the network is trained on. Every training batch solves them on its
+own observations, and a merge on all observations of the state: a few Newton
+steps on the reflections’ likelihood curves, starting from a Wilson fit to the
+data. The surface is not a trained quantity, so a merge of other data, or of
+other states, has the prior of those data. With fewer than 50 observed
+reflections per coefficient the surface stays at the Wilson fit.</p>
+<p><code class="docutils literal notranslate"><span class="pre">--prior</span> <span class="pre">wilson</span></code> is the only choice; the flag stays so existing scripts run.
+The uniform prior on <span class="math notranslate nohighlight">\(I\)</span>, <code class="docutils literal notranslate"><span class="pre">--prior</span> <span class="pre">none</span></code>, was removed in 0.2.4: its posterior
+has no upper bound, so for weak reflections it could run off the top of the
+finite integration grid (<a class="reference external" href="https://github.com/HatPdotS/TorchSX/issues/24">#24</a>). The
+Wilson prior closes the posterior off and is not affected. <code class="docutils literal notranslate"><span class="pre">torchsx.merge</span></code> refuses
+a checkpoint trained with it; retrain, or merge it with torchsx 0.2.3. See
+<a class="reference internal" href="prior_and_shrinkage.html"><span class="std std-doc">The Wilson prior and prior shrinkage</span></a>.</p>
+</section>
+<section id="sum-of-spots-tether">
+<h2>Sum-of-spots tether<a class="headerlink" href="#sum-of-spots-tether" title="Link to this heading">¶</a></h2>
+<p>The likelihood sees an observation through the product of its scale and the
+reflection’s intensity, so a smooth rescaling of every reflection’s scale
+against its intensity leaves the fit unchanged. Something has to fix it. The
+raw counts do: the observations of a reflection in still images sample the
+rocking curve evenly, so the mean of their scales is the rocking-curve integral,
+the sum of the reflection’s spots, which depends on no model. The tether holds
+the model to it, as a term in the training loss computed from each batch alone.
+Unlike the intensity prior it does not weaken as the data grow; at its minimum
+every term is where the counts put it.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Term</p></th>
+<th class="head"><p>Holds</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">gauge</span></code></p></td>
+<td><p>The rocking-curve integral of the scale is the same at every resolution and in every direction. The merged intensities keep the fall-off of the integrated intensities.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>With <code class="docutils literal notranslate"><span class="pre">--tether</span> <span class="pre">none</span></code> the smooth common mode of the log scale is projected out of
+every batch instead, which pins its geometric rather than its arithmetic mean.</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">--tether-report</span></code>, <code class="docutils literal notranslate"><span class="pre">merged.metrics.json</span></code> reports every term over each
+state’s merged observations (<code class="docutils literal notranslate"><span class="pre">tether</span></code>), whichever terms the network was trained
+with. The report is a check only; the merged intensities do not depend on it.
+It fits all of a state’s observations at once, at about 100 bytes of device
+memory each, so it is off by default. <code class="docutils literal notranslate"><span class="pre">torchsx.merge</span></code> takes the terms from the
+checkpoint.</p>
+</section>
+<section id="model">
+<h2>Model<a class="headerlink" href="#model" title="Link to this heading">¶</a></h2>
+<p>Each observation’s scale and scatter distribution are predicted from its own
+geometry and from the other observations of its crystal. The crystal’s
+observations are split into five folds, and the crystal is encoded once per
+fold with the measurements of that fold hidden: its observations attend to
+each other, the crystal’s orientation and photon energy are corrected from
+them, and every hidden observation is read out from the encoding in which it
+is hidden. For every observation whose measurement it sees, the network reads
+its intensity relative to the mean of its reflection over the whole input, and
+the log of that mean. The scatter distribution is a mixture of four Gaussians in
+log scale. The detector term is
+Poisson counting on the spot and the background estimate.</p>
+<p>See <a class="reference internal" href="how_it_works.html"><span class="std std-doc">How TorchSX works</span></a>.</p>
+</section>
+<section id="pseudo-translation">
+<h2>Pseudo-translation<a class="headerlink" href="#pseudo-translation" title="Link to this heading">¶</a></h2>
+<p>For crystals with translational NCS, a lattice translocation defect or
+stacking faults. A translation <code class="docutils literal notranslate"><span class="pre">t</span></code> relating parts of the crystal makes a
+reflection’s mean intensity, and how it is recorded, depend on its phase <code class="docutils literal notranslate"><span class="pre">h·t</span></code>.
+In each resolution shell the reflections then form classes: some much stronger
+than the shell’s mean and some much weaker, some recorded as sharp spots and
+some spread along the fault direction.</p>
+<p>By default (<code class="docutils literal notranslate"><span class="pre">--pseudo-translation</span> <span class="pre">auto</span></code>) training first looks for such
+translations in the data: the Patterson function of the normalised plain
+means, its significant off-origin peaks refined, harmonics <code class="docutils literal notranslate"><span class="pre">n·t</span></code> of a stronger
+translation placed exactly. The run log lists each translation with the
+amplitude of the intensity modulation it implies. A translation is used when it
+dominates: an amplitude of at least 0.1 and three times that of any other
+translation that is not one of its harmonics; its harmonics with an amplitude
+of at least 0.1 are used with it. A copy of the whole structure gives such a
+peak; the interatomic vectors of a small structure give several peaks of
+similar height, and none is used. Data with fewer than 1,000 observed
+reflections are not searched.</p>
+<p>With a translation in use, three things follow the classes it makes, with
+<code class="docutils literal notranslate"><span class="pre">c(h)</span> <span class="pre">=</span> <span class="pre">cos</span> <span class="pre">2π</span> <span class="pre">h·R</span> <span class="pre">t</span></code> averaged over the point group:</p>
+<ul class="simple">
+<li><p><strong>The prior.</strong> The Wilson prior’s mean is the smooth surface times a
+modulation <code class="docutils literal notranslate"><span class="pre">g(h)</span></code>, fitted to the plain means before training: per resolution
+shell, the amplitude of each translation’s <code class="docutils literal notranslate"><span class="pre">c(h)</span></code>, then a non-decreasing
+link.</p></li>
+<li><p><strong>The network.</strong> The scale model reads each observation’s <code class="docutils literal notranslate"><span class="pre">c(h)</span></code>, so each
+class can have its own rocking curve, and each crystal its own class pattern.</p></li>
+<li><p><strong>The tether.</strong> A <code class="docutils literal notranslate"><span class="pre">phase</span></code> term holds the arithmetic mean of K in every class
+(equal-count bins of the <code class="docutils literal notranslate"><span class="pre">c(h)</span></code>) and along low-order trends in resolution, so
+the brightness of every class is its sum of spots, whatever the network makes
+of the features.</p></li>
+</ul>
+<p>The three belong together: with class features, a prior whose mean ignores the
+classes pulls every class toward the shell’s mean through the scatter shape,
+and the tether’s phase term needs the tether (<code class="docutils literal notranslate"><span class="pre">--tether</span> <span class="pre">none</span></code> is refused for
+such data). Without a translation the model is unchanged. <code class="docutils literal notranslate"><span class="pre">torchsx.merge</span></code> takes
+the modulation and the classes from the checkpoint.</p>
+</section>
+<section id="cache-and-reproducibility">
+<h2>Cache and reproducibility<a class="headerlink" href="#cache-and-reproducibility" title="Link to this heading">¶</a></h2>
+<p>The prepared observations are stored in <code class="docutils literal notranslate"><span class="pre">--cache</span></code> (default <code class="docutils literal notranslate"><span class="pre">RUN/prepared</span></code>;
+<code class="docutils literal notranslate"><span class="pre">torchsx.merge</span></code> uses the checkpoint’s directory, and so does
+<code class="docutils literal notranslate"><span class="pre">torchsx.train</span> <span class="pre">--resume</span></code> when a store is there). A later run with the same
+inputs and preparation settings reuses it: the store records the input
+contents and settings, and a mismatch is an error rather than a silent reparse.
+Moved but identical files are accepted. For changed inputs, give a new
+<code class="docutils literal notranslate"><span class="pre">--cache</span></code> path; other states or split assignments reuse the store (see
+<a class="reference internal" href="#states">States</a>).</p>
+<p>The store holds the observations on disk; host memory holds the crystal and
+reflection tables and a few batches. Preparation reads the streams in blocks
+into a temporary file next to the store, and training and merging read one
+batch of crystals at a time, the next while the current one is computed. The
+store needs about 56 bytes per observation of disk space, and the temporary
+file about 50 more while it is written.</p>
+<p>A merge keeps each crystal’s predictions for its later passes, at about 100
+bytes per observation: in host memory up to 1.5 GiB
+(<code class="docutils literal notranslate"><span class="pre">TORCHSX_MERGE_CACHE_RAM_MB</span></code>), beyond that in an unlinked temporary file in
+<code class="docutils literal notranslate"><span class="pre">/scratch/$USER</span></code>, else <code class="docutils literal notranslate"><span class="pre">$TMPDIR</span></code> or the system’s temporary directory, which
+needs that much free space while the merge runs.</p>
+<p>While it is built, the store stages in <code class="docutils literal notranslate"><span class="pre">CACHE.raw</span></code> and <code class="docutils literal notranslate"><span class="pre">CACHE.partial</span></code> next to
+it. A directory of either name that an interrupted build left behind is
+replaced; any other directory of that name stops the run before parsing, and
+its contents are left as they are.</p>
+<p><code class="docutils literal notranslate"><span class="pre">run.json</span></code> records the resolved settings: inputs, measurement, gain and its
+reason, model, learning rates and schedule. <code class="docutils literal notranslate"><span class="pre">--seed</span></code> fixes network
+initialization and batch sampling; <code class="docutils literal notranslate"><span class="pre">torchsx.merge</span></code> reuses the run’s seed for
+the halves unless <code class="docutils literal notranslate"><span class="pre">--seed</span></code> is given. Parsing uses up to eight CPU workers
+within the allocation.</p>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="merge_stats.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">Merge statistics</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="model_reference.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">Model reference</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, Hans Peter Seidel
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">Command-line reference</a><ul>
+<li><a class="reference internal" href="#torchsx-train">torchsx.train</a><ul>
+<li><a class="reference internal" href="#inputs">Inputs</a></li>
+<li><a class="reference internal" href="#measurement">Measurement</a></li>
+<li><a class="reference internal" href="#training">Training</a></li>
+<li><a class="reference internal" href="#output">Output</a></li>
+<li><a class="reference internal" href="#how-a-run-proceeds">How a run proceeds</a></li>
+<li><a class="reference internal" href="#continuing-a-run">Continuing a run</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#torchsx-merge">torchsx.merge</a></li>
+<li><a class="reference internal" href="#states">States</a></li>
+<li><a class="reference internal" href="#probixi-input">probixi input</a></li>
+<li><a class="reference internal" href="#gain">Gain</a></li>
+<li><a class="reference internal" href="#free-set">Free set</a></li>
+<li><a class="reference internal" href="#intensity-prior">Intensity prior</a></li>
+<li><a class="reference internal" href="#sum-of-spots-tether">Sum-of-spots tether</a></li>
+<li><a class="reference internal" href="#model">Model</a></li>
+<li><a class="reference internal" href="#pseudo-translation">Pseudo-translation</a></li>
+<li><a class="reference internal" href="#cache-and-reproducibility">Cache and reproducibility</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="_static/documentation_options.js?v=f129cdf0"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/scripts/furo.js?v=46bd48cc"></script>
+    <script src="_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="_static/copybutton.js?v=fd10adb8"></script>
+    <script>window.MathJax = {"tex": {"inlineMath": [["$", "$"], ["\\(", "\\)"]], "displayMath": [["$$", "$$"], ["\\[", "\\]"]]}, "options": {"processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
+    <script defer="defer" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js"></script>
+    </body>
+</html>

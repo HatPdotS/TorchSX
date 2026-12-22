@@ -1,0 +1,676 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="./">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="genindex.html"><link rel="search" title="Search" href="search.html"><link rel="next" title="Evaluating merges and diagnostics" href="evaluation.html"><link rel="prev" title="How TorchSX works" href="how_it_works.html">
+        <link rel="prefetch" href="_static/torchsx-banner-light.png" as="image">
+        <link rel="prefetch" href="_static/torchsx-banner-dark.png" as="image">
+
+    <!-- Generated with Sphinx 9.2.0 and Furo 2025.12.19 -->
+        <title>The Wilson prior and prior shrinkage - TorchSX 0.3.0</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo-extensions.css?v=8dab3a3b" />
+    <link rel="stylesheet" type="text/css" href="_static/custom.css?v=4b846aa5" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --color-brand-primary: #c9260d;
+  --color-brand-content: #c9260d;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #f2553a;
+  --color-brand-content: #f2553a;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #f2553a;
+  --color-brand-content: #f2553a;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="index.html"><div class="brand">TorchSX 0.3.0</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="index.html">
+  <div class="sidebar-logo-container">
+    <img class="sidebar-logo only-light" src="_static/torchsx-banner-light.png" alt="Light Logo"/>
+    <img class="sidebar-logo only-dark" src="_static/torchsx-banner-dark.png" alt="Dark Logo"/>
+  </div>
+  
+  
+</a><form class="sidebar-search-container" method="get" action="search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">User Guide</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="getting_started.html">Getting started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="how_it_works.html">How TorchSX works</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">The Wilson prior and prior shrinkage</a></li>
+<li class="toctree-l1"><a class="reference internal" href="evaluation.html">Evaluating merges and diagnostics</a></li>
+<li class="toctree-l1"><a class="reference internal" href="faq.html">Frequently asked questions</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Data sources</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="datasources/index.html">Data sources</a></li>
+<li class="toctree-l1"><a class="reference internal" href="datasources/crystfel.html">CrystFEL (<code class="docutils literal notranslate"><span class="pre">.stream</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="datasources/probixi.html">probixi (<code class="docutils literal notranslate"><span class="pre">.duckdb</span></code>)</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="model_reference.html">Model reference</a></li>
+<li class="toctree-l1"><a class="reference internal" href="cli.html">Command-line reference</a></li>
+<li class="toctree-l1"><a class="reference internal" href="merge_stats.html">Merge statistics</a></li>
+<li class="toctree-l1"><a class="reference internal" href="stats.html">Raw-distribution figures</a></li>
+<li class="toctree-l1"><a class="reference internal" href="changelog.html">Changelog</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="view-this-page">
+  <a class="muted-link" href="https://github.com/HatPdotS/TorchSX/blob/master/docs/prior_and_shrinkage.md?plain=true" title="View this page">
+    <svg><use href="#svg-eye"></use></svg>
+    <span class="visually-hidden">View this page</span>
+  </a>
+</div><div class="edit-this-page">
+  <a class="muted-link" href="https://github.com/HatPdotS/TorchSX/edit/master/docs/prior_and_shrinkage.md" rel="edit" title="Edit this page">
+    <svg><use href="#svg-pencil"></use></svg>
+    <span class="visually-hidden">Edit this page</span>
+  </a>
+</div><div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section class="tex2jax_ignore mathjax_ignore" id="the-wilson-prior-and-prior-shrinkage">
+<h1>The Wilson prior and prior shrinkage<a class="headerlink" href="#the-wilson-prior-and-prior-shrinkage" title="Link to this heading">¶</a></h1>
+<p>TorchSX merges each reflection by integrating its observation likelihoods
+against a Wilson prior whose mean intensity <span class="math notranslate nohighlight">\(\Sigma_h\)</span> is a smooth
+empirical-Bayes surface over resolution and direction, using the space group’s
+centric flags (<code class="docutils literal notranslate"><span class="pre">is_centric</span></code>). Because every merged amplitude is a posterior
+expectation under that prior, well-measured reflections follow the data while
+weakly measured reflections shrink smoothly toward the prior.</p>
+<p>This page explains the three regimes of a reflection’s posterior, what prior
+shrinkage does to <span class="math notranslate nohighlight">\(\mathrm{CC}_{1/2}\)</span>, <span class="math notranslate nohighlight">\(z\)</span>-scores, <span class="math notranslate nohighlight">\(\Delta F\)</span> and
+<span class="math notranslate nohighlight">\(R_{\mathrm{free}}\)</span>, how to measure prior dominance on your own merge, and the
+exact prior parameterization and solver.</p>
+<section id="three-regimes-of-one-reflection-s-posterior">
+<span id="1-three-regimes-of-one-reflections-posterior"></span><h2>1. Three regimes of one reflection’s posterior<a class="headerlink" href="#three-regimes-of-one-reflection-s-posterior" title="Link to this heading">¶</a></h2>
+<p>Whether a reflection is shrunk toward the prior depends on how sharply its
+<strong>combined</strong> observation likelihood constrains <span class="math notranslate nohighlight">\(I_h\)</span> over the support of the
+Wilson prior <span class="math notranslate nohighlight">\(p_W(I \mid h)\)</span>. In serial crystallography that depends on three
+things together: multiplicity, counting noise, and the predicted scales <span class="math notranslate nohighlight">\(K_j\)</span>
+and low-scale tails of the observations.</p>
+<div class="doc-figure docutils container">
+<img alt="Three regimes of one reflection's posterior under the TorchSX observation model and Wilson prior" class="only-light" src="_images/prior_regimes.svg" />
+<img alt="Three regimes of one reflection's posterior under the TorchSX observation model and Wilson prior" class="only-dark" src="_images/prior_regimes_dark.svg" />
+<div class="doc-caption docutils container">
+<p>Computed by numerical 2D quadrature of TorchSX’s overdispersed Poisson
+quasi-likelihood (<span class="math notranslate nohighlight">\(r = 0.5\)</span>) for <span class="math notranslate nohighlight">\(N\)</span> identical observations marginalized over a
+single centred two-width lognormal scatter component (<span class="math notranslate nohighlight">\(\mathbb{E}[e^{\varepsilon}] = 1\)</span>)
+and multiplied by the Wilson prior; grey likelihood curves are peak-normalized
+for display. <strong>(a)</strong> Data-dominated (<span class="math notranslate nohighlight">\(N=20\)</span>, <span class="math notranslate nohighlight">\(y=40\)</span>, <span class="math notranslate nohighlight">\(b=15\)</span>, <span class="math notranslate nohighlight">\(K=1\)</span>, <span class="math notranslate nohighlight">\(\Sigma=50\)</span>):
+<span class="math notranslate nohighlight">\(\sigma(F)/\sigma_{\mathrm{prior}} = 0.08\)</span>. <strong>(b)</strong> Bounded from above (<span class="math notranslate nohighlight">\(N=6\)</span>
+observations with zero net counts, <span class="math notranslate nohighlight">\(y=0\)</span> from <span class="math notranslate nohighlight">\(n=b=4\)</span>, <span class="math notranslate nohighlight">\(\Sigma=50\)</span>):
+well-positioned quiet hits (<span class="math notranslate nohighlight">\(K=1\)</span>, <span class="math notranslate nohighlight">\(a_{\mathrm{lo}}=0.4\)</span>) rule out large <span class="math notranslate nohighlight">\(I\)</span>
+(<span class="math notranslate nohighlight">\(\mathbb{E}[I]=0.78\)</span>), whereas grazing hits (<span class="math notranslate nohighlight">\(K=0.15\)</span>, heavy low-scale tail
+<span class="math notranslate nohighlight">\(a_{\mathrm{lo}}=2.0\)</span>) flatten at high <span class="math notranslate nohighlight">\(I\)</span> and leave more of the prior intact
+(<span class="math notranslate nohighlight">\(\mathbb{E}[I]=5.19\)</span>). <strong>(c)</strong> Prior-dominated (<span class="math notranslate nohighlight">\(N=3\)</span>, <span class="math notranslate nohighlight">\(y=0\)</span>, <span class="math notranslate nohighlight">\(b=120\)</span>, <span class="math notranslate nohighlight">\(K=1\)</span>,
+<span class="math notranslate nohighlight">\(\Sigma=2\)</span>): the broad likelihood leaves the posterior close to the acentric
+(<span class="math notranslate nohighlight">\(\sigma/\sigma_{\mathrm{prior}}=0.92\)</span>) or centric
+(<span class="math notranslate nohighlight">\(\sigma/\sigma_{\mathrm{prior}}=0.85\)</span>) Wilson prior.</p>
+</div>
+</div>
+<ol class="arabic simple">
+<li><p><strong>Data-dominated (panel a).</strong> Many informative observations produce a narrow
+likelihood peak. The prior varies slowly across that peak, so the posterior
+mean and width are set almost entirely by the data
+(<span class="math notranslate nohighlight">\(\sigma(F)/\sigma_{\mathrm{prior}} \ll 1\)</span>).</p></li>
+<li><p><strong>Bounded from above — weak or zero net counts (panel b).</strong> Weak or zero net
+counts do not automatically return the prior mean. Repeated weak
+measurements rule out large <span class="math notranslate nohighlight">\(I_h\)</span>, producing a one-sided likelihood cliff
+that pushes <span class="math notranslate nohighlight">\(\mathbb{E}[I_h]\)</span> below <span class="math notranslate nohighlight">\(\Sigma_h\)</span>. How strongly they do so
+depends on the predicted scale distribution: well-positioned observations
+(higher <span class="math notranslate nohighlight">\(K_j\)</span>, narrow lower tail) cut off large <span class="math notranslate nohighlight">\(I_h\)</span> sharply, whereas
+grazing observations (small <span class="math notranslate nohighlight">\(K_j\)</span>, heavy lower tail) flatten out at high
+<span class="math notranslate nohighlight">\(I_h\)</span> — the same mechanism that keeps a grazing hit from overriding
+well-measured peers of a strong reflection (<a class="reference internal" href="how_it_works.html"><span class="std std-doc">How TorchSX works</span></a>).</p></li>
+<li><p><strong>Prior-dominated (panel c).</strong> When multiplicity is low and background noise
+is large relative to <span class="math notranslate nohighlight">\(K_j \Sigma_h\)</span>, the combined likelihood is broad over
+the appreciable support of <span class="math notranslate nohighlight">\(p_W(I \mid h)\)</span>. The posterior then approaches
+the Wilson prior: <code class="docutils literal notranslate"><span class="pre">F-obs</span></code> moves toward the prior mean of <span class="math notranslate nohighlight">\(\sqrt{I}\)</span> and
+<code class="docutils literal notranslate"><span class="pre">SIGF-obs</span></code> approaches the prior standard deviation. Even at moderate
+signal-to-noise, <span class="math notranslate nohighlight">\(\mathbb{E}[\sqrt{I}] &lt; \sqrt{\mathbb{E}[I]}\)</span> whenever the
+relative posterior width is non-negligible.</p></li>
+</ol>
+</section>
+<section id="consequences-for-downstream-statistics">
+<span id="2-consequences-for-downstream-statistics"></span><h2>2. Consequences for downstream statistics<a class="headerlink" href="#consequences-for-downstream-statistics" title="Link to this heading">¶</a></h2>
+<div class="doc-figure docutils container">
+<img alt="Simulated independent halves comparing ordinary vs flat CC1/2 and calibration sd(z) against prior dominance" class="only-light" src="_images/prior_consequences.svg" />
+<img alt="Simulated independent halves comparing ordinary vs flat CC1/2 and calibration sd(z) against prior dominance" class="only-dark" src="_images/prior_consequences_dark.svg" />
+<div class="doc-caption docutils container">
+<p>Toy Monte Carlo simulation using exact 1D Poisson–Wilson posteriors (plain
+Poisson with known background <span class="math notranslate nohighlight">\(b = 65\)</span> photons, <span class="math notranslate nohighlight">\(N = 8\)</span> per half, all
+reflections treated as acentric) on a 31,056-reflection orthorhombic reciprocal
+lattice (<span class="math notranslate nohighlight">\(56 \times 64 \times 74\)</span> Å, <span class="math notranslate nohighlight">\(d \ge 1.68\)</span> Å). Each half is supplied a
+Wilson surface perturbed by up to 4 % around the true anisotropic surface
+(<span class="math notranslate nohighlight">\(B_{\mathrm{iso}} = 34\)</span> Å², <span class="math notranslate nohighlight">\(\Delta B_{\mathrm{aniso}} = 18\)</span> Å²) rather than
+solving it from data. <strong>(a)</strong> Ordinary <span class="math notranslate nohighlight">\(\mathrm{CC}_{1/2}\)</span> on <span class="math notranslate nohighlight">\(F^2\)</span> turns back
+up at high resolution as both halves shrink toward the shared prior; flat
+<span class="math notranslate nohighlight">\(\mathrm{CC}_{1/2}\)</span> (32-neighbour local plane fit, as in <code class="docutils literal notranslate"><span class="pre">torchsx.merge-stats</span></code>)
+removes the locally linear trend, while the dotted null control (independent
+true intensities sharing only the prior) shows the residual curvature
+correlation in the outermost prior-dominated shell. <strong>(b)</strong> Half-set
+calibration <span class="math notranslate nohighlight">\(\mathrm{sd}(z)\)</span> sits near 1.0 where data dominate
+(<span class="math notranslate nohighlight">\(\sigma(F)/\sigma_{\mathrm{prior}} \ll 1\)</span>) and falls toward 0 as prior
+dominance approaches 1.</p>
+</div>
+</div>
+<section id="ordinary-cc1-2-versus-flat-cc1-2">
+<span id="ordinary-cc12-versus-flat-cc12"></span><h3>Ordinary CC1/2 versus flat CC1/2<a class="headerlink" href="#ordinary-cc1-2-versus-flat-cc1-2" title="Link to this heading">¶</a></h3>
+<p>When two halves A and B are merged independently, both estimate nearly the same
+smooth anisotropic Wilson surface <span class="math notranslate nohighlight">\(\Sigma_h\)</span>. In weak outer shells, reflections
+in both halves shrink toward that surface. Because <span class="math notranslate nohighlight">\(\Sigma_h\)</span> varies
+systematically across each shell — both with resolution fall-off across the
+shell width and with direction under anisotropy — ordinary Pearson
+<span class="math notranslate nohighlight">\(\mathrm{CC}_{1/2}\)</span> correlates two copies of the shared prior and turns back up
+at the weak end (panel a above).</p>
+<p><code class="docutils literal notranslate"><span class="pre">torchsx.merge-stats</span></code> therefore reports <strong>flat <span class="math notranslate nohighlight">\(\mathrm{CC}_{1/2}\)</span></strong> alongside
+ordinary <span class="math notranslate nohighlight">\(\mathrm{CC}_{1/2}\)</span> (see <a class="reference internal" href="merge_stats.html#statistics"><span class="std std-ref">Merge statistics</span></a>):
+in each half, a local plane is fitted through the 32 nearest symmetry-expanded
+neighbours in reciprocal space and subtracted before standardizing (using <span class="math notranslate nohighlight">\(I\)</span>
+when present, else <span class="math notranslate nohighlight">\(F^2\)</span>). A local plane removes the <strong>locally linear</strong> part of
+any shared smooth trend (fall-off, anisotropy, or prior shrinkage), suppressing
+most of the upturn. Flat <span class="math notranslate nohighlight">\(\mathrm{CC}_{1/2}\)</span> need not reach zero in fully
+prior-dominated shells, however: once neighbour spread collapses onto the prior,
+surface curvature that a linear plane does not capture — as well as discrete
+steps between centric and acentric reflections (~20 % in <span class="math notranslate nohighlight">\(\mathbb{E}[\sqrt{I}]^2\)</span>)
+— leaves residual correlation (dotted null control in panel a).</p>
+</section>
+<section id="uncertainty-calibration-z-scores">
+<span id="uncertainty-calibration--scores"></span><h3>Uncertainty calibration (<span class="math notranslate nohighlight">\(z\)</span>-scores)<a class="headerlink" href="#uncertainty-calibration-z-scores" title="Link to this heading">¶</a></h3>
+<p>Comparing two independent merges A and B (after putting B on A’s scale) via</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[z_h = \frac{F_{h,A} - k_h F_{h,B}}{\sqrt{\sigma_{h,A}^2 + (k_h\,\sigma_{h,B})^2}}\]</div>
+</div>
+<p>gives <span class="math notranslate nohighlight">\(\mathrm{sd}(z) \approx 1\)</span> when <span class="math notranslate nohighlight">\(F_A\)</span> and <span class="math notranslate nohighlight">\(F_B\)</span> carry independent noise
+with accurate uncertainties. On prior-dominated reflections, both halves shrink
+toward the same prior mean, so <span class="math notranslate nohighlight">\(F_A - k_h F_B\)</span> shrinks toward zero while
+<span class="math notranslate nohighlight">\(\sigma_A\)</span> and <span class="math notranslate nohighlight">\(\sigma_B\)</span> stay near the prior width, bringing <span class="math notranslate nohighlight">\(\mathrm{sd}(z)\)</span>
+below 1 (panel b above). Relative to the unknown true amplitude, the posterior
+width remains calibrated provided the Wilson prior describes the reflection
+population.</p>
+<p>Calibration checks must therefore be restricted to well-measured reflections
+selected by an independent criterion (such as resolution and model <span class="math notranslate nohighlight">\(|F_c|\)</span>, not
+observed <span class="math notranslate nohighlight">\(F\)</span>, which would bias <span class="math notranslate nohighlight">\(z\)</span>).</p>
+</section>
+<section id="light-minus-dark-differences">
+<h3>Light-minus-dark differences<a class="headerlink" href="#light-minus-dark-differences" title="Link to this heading">¶</a></h3>
+<p>Writing each state’s posterior amplitude schematically as a blend of data and
+prior, <span class="math notranslate nohighlight">\(\hat F_s \approx w_s F_{s,\mathrm{data}} + (1 - w_s) F_{s,\mathrm{prior}}\)</span>
+with data weight <span class="math notranslate nohighlight">\(w_s \in [0, 1]\)</span> increasing with multiplicity and
+signal-to-noise, the light-minus-dark difference behaves roughly as</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\Delta \hat F = \hat F_L - \hat F_D \approx w_L\,\Delta F_{\mathrm{true}} + (w_L - w_D)\,(F_D - F_{D,\mathrm{prior}}) + (1 - w_L)\,\Delta F_{\mathrm{prior}}.\]</div>
+</div>
+<p>Three practical points follow:</p>
+<ol class="arabic simple">
+<li><p><strong>Attenuation in weak shells.</strong> Where <span class="math notranslate nohighlight">\(w_L &lt; 1\)</span>, true amplitude differences
+<span class="math notranslate nohighlight">\(\Delta F_{\mathrm{true}}\)</span> are shrunk toward zero along with noise. That
+reduces noise in difference maps, but attenuates weak-shell signal when
+estimating occupancies or constructing extrapolated structure factors (for
+example in <code class="docutils literal notranslate"><span class="pre">Xtrapol8</span></code>).</p></li>
+<li><p><strong>Unequal image counts per state.</strong> When light and dark have very different
+multiplicities (<span class="math notranslate nohighlight">\(w_L \neq w_D\)</span>), the middle term
+<span class="math notranslate nohighlight">\((w_L - w_D)(F_D - F_{D,\mathrm{prior}})\)</span> leaks a non-smooth fraction of the
+dark structure itself into <span class="math notranslate nohighlight">\(\Delta \hat F\)</span>. Because that term is reproducible
+between independent half-merges, it can inflate <span class="math notranslate nohighlight">\(\mathrm{CC}(\Delta F)\)</span> if
+states are not count-matched. When comparing <span class="math notranslate nohighlight">\(\Delta F\)</span> statistics across
+series, match the light and dark crystal counts per state.</p></li>
+<li><p><strong>Separate state surfaces.</strong> Each state solves its own smooth <span class="math notranslate nohighlight">\(\Sigma_h\)</span>, so
+<span class="math notranslate nohighlight">\((1 - w_L)\,\Delta F_{\mathrm{prior}}\)</span> adds a smooth reciprocal-space term
+in prior-dominated shells. Inspecting strong and intermediate shells
+alongside dark-vs-dark null maps separates localized structural signal from
+any smooth state difference.</p></li>
+</ol>
+</section>
+<section id="resolution-fall-off-and-r-free">
+<h3>Resolution fall-off and R-free<a class="headerlink" href="#resolution-fall-off-and-r-free" title="Link to this heading">¶</a></h3>
+<p>TorchSX represents <span class="math notranslate nohighlight">\(\Sigma_h\)</span> as a smooth surface over resolution and direction
+and pairs it with the sum-of-spots gauge tether
+(<a class="reference internal" href="how_it_works.html#gauge-freedom-and-the-sum-of-spots-tether"><span class="std std-ref">How TorchSX works</span></a>)
+so that the crystal’s Wilson <span class="math notranslate nohighlight">\(B\)</span> fall-off stays in the merged intensities <span class="math notranslate nohighlight">\(I_h\)</span>
+rather than entering the predicted scales <span class="math notranslate nohighlight">\(K_j\)</span>. When evaluating
+<span class="math notranslate nohighlight">\(R_{\mathrm{free}}\)</span>, inspect per-shell values alongside overall
+<span class="math notranslate nohighlight">\(R_{\mathrm{free}}\)</span>, use a shared free set (<code class="docutils literal notranslate"><span class="pre">--free-from</span></code>), and pass
+TorchSX’s <code class="docutils literal notranslate"><span class="pre">F-obs</span></code> and <code class="docutils literal notranslate"><span class="pre">SIGF-obs</span></code> directly to refinement
+(<a class="reference internal" href="getting_started.html#output-mtz-columns"><span class="std std-ref">Getting started</span></a>).</p>
+</section>
+</section>
+<section id="why-the-prior-is-kept-prior-none-and-python-estimators">
+<span id="3-why-the-prior-is-kept---prior-none-and-python-estimators"></span><h2>3. Why the prior is kept (<code class="docutils literal notranslate"><span class="pre">--prior</span> <span class="pre">none</span></code> and Python estimators)<a class="headerlink" href="#why-the-prior-is-kept-prior-none-and-python-estimators" title="Link to this heading">¶</a></h2>
+<p>The CLI option <code class="docutils literal notranslate"><span class="pre">--prior</span> <span class="pre">none</span></code> (a uniform prior on <span class="math notranslate nohighlight">\(I \ge 0\)</span>) was removed in
+v0.2.4 (<a class="reference external" href="https://github.com/HatPdotS/TorchSX/issues/24">#24</a>). In log intensity
+<span class="math notranslate nohighlight">\(v = \ln I\)</span>, the measure <span class="math notranslate nohighlight">\(\mathrm{d}I = e^v\,\mathrm{d}v\)</span> grows exponentially
+with <span class="math notranslate nohighlight">\(v\)</span>. When a weak reflection’s combined likelihood does not fall off fast
+enough within the finite quadrature window, the uniform-prior posterior has no
+upper bound on the grid and runs off onto the top node, returning <span class="math notranslate nohighlight">\(F\)</span> at the
+grid ceiling with a standard deviation near zero. The Wilson prior closes off
+the upper tail and keeps every reflection well-behaved.</p>
+<p>For diagnostic comparisons on the already-located grid in Python,
+<code class="docutils literal notranslate"><span class="pre">AmortizedTrainer.merge</span></code> supports <code class="docutils literal notranslate"><span class="pre">estimator=&quot;flat&quot;</span></code> (posterior moments
+weighted by <span class="math notranslate nohighlight">\(\mathrm{d}I\)</span> alone, without the Wilson prior) and
+<code class="docutils literal notranslate"><span class="pre">estimator=&quot;ml&quot;</span></code> (grid maximum of the log-likelihood curve). <code class="docutils literal notranslate"><span class="pre">torchsx.train</span></code>
+and <code class="docutils literal notranslate"><span class="pre">torchsx.merge</span></code> always export the Wilson posterior (<code class="docutils literal notranslate"><span class="pre">estimator=&quot;posterior&quot;</span></code>).</p>
+</section>
+<section id="measuring-prior-dominance-on-your-own-data">
+<span id="4-measuring-prior-dominance-on-your-own-data"></span><h2>4. Measuring prior dominance on your own data<a class="headerlink" href="#measuring-prior-dominance-on-your-own-data" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">AmortizedTrainer.merge(...,</span> <span class="pre">return_likelihood=True)</span></code> returns the solved Wilson
+surface alongside the posterior standard deviation so you can measure directly
+where a merge transitions from data-dominated to prior-dominated:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">torchsx.cli</span><span class="w"> </span><span class="kn">import</span> <span class="n">_pipeline</span> <span class="k">as</span> <span class="n">P</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">torchsx.cli.merge_nn</span><span class="w"> </span><span class="kn">import</span> <span class="n">_build_parser</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">torchsx.nn.train_amortized</span><span class="w"> </span><span class="kn">import</span> <span class="n">AmortizedTrainer</span>
+
+<span class="n">args</span> <span class="o">=</span> <span class="n">_build_parser</span><span class="p">()</span><span class="o">.</span><span class="n">parse_args</span><span class="p">(</span>
+    <span class="p">[</span><span class="s2">"run/best.pt"</span><span class="p">,</span> <span class="s2">"indexed.stream"</span><span class="p">,</span> <span class="s2">"--cache"</span><span class="p">,</span> <span class="s2">"run/prepared"</span><span class="p">,</span> <span class="s2">"-o"</span><span class="p">,</span> <span class="s2">"run/"</span><span class="p">]</span>
+<span class="p">)</span>
+<span class="n">ckpt</span> <span class="o">=</span> <span class="n">P</span><span class="o">.</span><span class="n">load_checkpoint</span><span class="p">(</span><span class="n">args</span><span class="o">.</span><span class="n">ckpt</span><span class="p">)</span>
+<span class="n">bundle</span> <span class="o">=</span> <span class="n">P</span><span class="o">.</span><span class="n">load_prep</span><span class="p">(</span><span class="n">args</span><span class="p">,</span> <span class="n">recipe_defaults</span><span class="o">=</span><span class="n">ckpt</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"data"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span>
+<span class="n">prep</span><span class="p">,</span> <span class="n">params</span><span class="p">,</span> <span class="n">scale</span><span class="p">,</span> <span class="n">obj</span><span class="p">,</span> <span class="n">S</span> <span class="o">=</span> <span class="n">P</span><span class="o">.</span><span class="n">build_stack</span><span class="p">(</span><span class="n">bundle</span><span class="p">,</span> <span class="n">args</span><span class="p">,</span> <span class="n">ckpt</span><span class="o">=</span><span class="n">ckpt</span><span class="p">)</span>
+<span class="n">cfg</span> <span class="o">=</span> <span class="n">P</span><span class="o">.</span><span class="n">trainer_config</span><span class="p">(</span>
+    <span class="n">S</span><span class="p">,</span>
+    <span class="n">max_obs_per_batch</span><span class="o">=</span><span class="n">P</span><span class="o">.</span><span class="n">READOUT_MAX_OBS</span><span class="p">,</span>
+    <span class="n">posterior_k_coarse</span><span class="o">=</span><span class="n">S</span><span class="p">[</span><span class="s2">"k_coarse"</span><span class="p">],</span>
+    <span class="n">posterior_m_fine</span><span class="o">=</span><span class="n">S</span><span class="p">[</span><span class="s2">"m_fine"</span><span class="p">],</span>
+    <span class="n">posterior_n_sigma</span><span class="o">=</span><span class="n">S</span><span class="p">[</span><span class="s2">"n_sigma"</span><span class="p">],</span>
+<span class="p">)</span>
+<span class="n">tr</span> <span class="o">=</span> <span class="n">AmortizedTrainer</span><span class="p">(</span><span class="n">prep</span><span class="p">,</span> <span class="n">scale</span><span class="p">,</span> <span class="n">obj</span><span class="p">,</span> <span class="n">params</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">cfg</span><span class="p">)</span>
+<span class="n">tr</span><span class="o">.</span><span class="n">set_reciprocal_basis</span><span class="p">(</span><span class="n">S</span><span class="p">[</span><span class="s2">"basis"</span><span class="p">])</span>
+<span class="n">P</span><span class="o">.</span><span class="n">restore_checkpoint</span><span class="p">(</span><span class="n">tr</span><span class="p">,</span> <span class="n">prep</span><span class="p">,</span> <span class="n">ckpt</span><span class="p">,</span> <span class="n">names</span><span class="o">=</span><span class="n">bundle</span><span class="o">.</span><span class="n">split_names</span><span class="p">)</span>
+<span class="n">scale</span><span class="o">.</span><span class="n">eval</span><span class="p">()</span>
+
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">res</span> <span class="o">=</span> <span class="n">tr</span><span class="o">.</span><span class="n">merge</span><span class="p">(</span><span class="n">condition</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">estimator</span><span class="o">=</span><span class="s2">"posterior"</span><span class="p">,</span> <span class="n">return_likelihood</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">finally</span><span class="p">:</span>
+    <span class="n">tr</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+
+<span class="n">seen</span> <span class="o">=</span> <span class="n">res</span><span class="p">[</span><span class="s2">"seen"</span><span class="p">]</span>
+<span class="n">sigma_w</span> <span class="o">=</span> <span class="n">res</span><span class="p">[</span><span class="s2">"wilson_sigma"</span><span class="p">][</span><span class="n">seen</span><span class="p">]</span>   <span class="c1"># solved Wilson surface Sigma_h</span>
+<span class="n">centric</span> <span class="o">=</span> <span class="n">res</span><span class="p">[</span><span class="s2">"centric"</span><span class="p">][</span><span class="n">seen</span><span class="p">]</span>        <span class="c1"># bool</span>
+<span class="n">F_sd</span> <span class="o">=</span> <span class="n">res</span><span class="p">[</span><span class="s2">"F_sd"</span><span class="p">][</span><span class="n">seen</span><span class="p">]</span>              <span class="c1"># posterior sd[sqrt(I)]</span>
+
+<span class="n">prior_sd</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">where</span><span class="p">(</span>
+    <span class="n">centric</span><span class="p">,</span>
+    <span class="p">(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="mf">2.0</span> <span class="o">/</span> <span class="n">torch</span><span class="o">.</span><span class="n">pi</span><span class="p">)</span> <span class="o">**</span> <span class="mf">0.5</span> <span class="o">*</span> <span class="n">sigma_w</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(),</span>
+    <span class="p">(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="n">torch</span><span class="o">.</span><span class="n">pi</span> <span class="o">/</span> <span class="mf">4.0</span><span class="p">)</span> <span class="o">**</span> <span class="mf">0.5</span> <span class="o">*</span> <span class="n">sigma_w</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(),</span>
+<span class="p">)</span>
+<span class="n">prior_dominance</span> <span class="o">=</span> <span class="p">(</span><span class="n">F_sd</span> <span class="o">/</span> <span class="n">prior_sd</span><span class="o">.</span><span class="n">clamp</span><span class="p">(</span><span class="nb">min</span><span class="o">=</span><span class="mf">1e-12</span><span class="p">))</span><span class="o">.</span><span class="n">clamp</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>Values of <code class="docutils literal notranslate"><span class="pre">prior_dominance</span></code> near 0 indicate reflections constrained tightly by
+the observations; values approaching 1 indicate reflections where the posterior
+width approaches the Wilson prior.</p>
+</section>
+<section id="details-prior-forms-basis-and-empirical-bayes-solve">
+<span id="5-details-prior-forms-basis-and-empirical-bayes-solve"></span><h2>5. Details: prior forms, basis and empirical-Bayes solve<a class="headerlink" href="#details-prior-forms-basis-and-empirical-bayes-solve" title="Link to this heading">¶</a></h2>
+<section id="wilson-distributions">
+<h3>Wilson distributions<a class="headerlink" href="#wilson-distributions" title="Link to this heading">¶</a></h3>
+<p>For each reflection <span class="math notranslate nohighlight">\(h\)</span> in the state being merged, TorchSX places the Wilson
+distribution on <span class="math notranslate nohighlight">\(I_h &gt; 0\)</span> using the space group’s centric flags (<code class="docutils literal notranslate"><span class="pre">is_centric</span></code>):</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\begin{split}p_W(I \mid h) = \begin{cases}
+\displaystyle \frac{1}{\Sigma_h} \exp\!\left(-\frac{I}{\Sigma_h}\right) &amp; h \text{ acentric}, \\[10pt]
+\displaystyle \frac{1}{\sqrt{2\pi\,\Sigma_h\,I}} \exp\!\left(-\frac{I}{2\Sigma_h}\right) &amp; h \text{ centric}.
+\end{cases}\end{split}\]</div>
+</div>
+<p>Both forms have mean <span class="math notranslate nohighlight">\(\mathbb{E}[I] = \Sigma_h\)</span>, while the centric form carries
+an extra <span class="math notranslate nohighlight">\(I^{-1/2}\)</span> factor and half the exponential rate, placing more
+probability near zero. For an unconstrained reflection, the prior moments of
+<span class="math notranslate nohighlight">\(\sqrt{I}\)</span> are:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Reflection type</p></th>
+<th class="head"><p><span class="math notranslate nohighlight">\(\mathbb{E}[\sqrt{I}] / \sqrt{\Sigma_h}\)</span></p></th>
+<th class="head"><p><span class="math notranslate nohighlight">\(\mathrm{sd}[\sqrt{I}] / \sqrt{\Sigma_h}\)</span></p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Acentric</p></td>
+<td><p><span class="math notranslate nohighlight">\(\sqrt{\pi} / 2 \approx 0.886\)</span></p></td>
+<td><p><span class="math notranslate nohighlight">\(\sqrt{1 - \pi / 4} \approx 0.463\)</span></p></td>
+</tr>
+<tr class="row-odd"><td><p>Centric</p></td>
+<td><p><span class="math notranslate nohighlight">\(\sqrt{2 / \pi} \approx 0.798\)</span></p></td>
+<td><p><span class="math notranslate nohighlight">\(\sqrt{1 - 2 / \pi} \approx 0.603\)</span></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="smooth-surface-and-epsilon-h">
+<span id="smooth-surface-and-"></span><h3>Smooth surface and <span class="math notranslate nohighlight">\(\epsilon_h\)</span><a class="headerlink" href="#smooth-surface-and-epsilon-h" title="Link to this heading">¶</a></h3>
+<p>The log mean intensity <span class="math notranslate nohighlight">\(\log \Sigma_h\)</span> is represented on a low-dimensional,
+symmetry-adapted reciprocal-space basis <span class="math notranslate nohighlight">\(\mathbf{t}_h\)</span>:</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\log \Sigma_h = \mathbf{t}_h^{\!\top}\boldsymbol{\omega} + \log m_h.\]</div>
+</div>
+<ul class="simple">
+<li><p><strong>Radial basis:</strong> Chebyshev polynomials <span class="math notranslate nohighlight">\(T_0\)</span>–<span class="math notranslate nohighlight">\(T_4\)</span> in
+<span class="math notranslate nohighlight">\(x = 2(d_{\min}/d_h)^2 - 1\)</span>. <span class="math notranslate nohighlight">\(T_1\)</span> captures the isotropic Wilson <span class="math notranslate nohighlight">\(B\)</span>; higher
+orders capture curvature such as the 4–6 Å solvent/secondary-structure bump.</p></li>
+<li><p><strong>Anisotropy basis:</strong> quadratic forms
+<span class="math notranslate nohighlight">\(\mathbf{s}_h^{\!\top}\mathbf{A}_k\mathbf{s}_h\)</span> over an orthonormal basis of
+point-group-invariant traceless symmetric tensors (0 for cubic, 1 for <span class="math notranslate nohighlight">\(P6_3\)</span>,
+2 for orthorhombic, 3 for <span class="math notranslate nohighlight">\(P2_1\)</span>, 5 for <span class="math notranslate nohighlight">\(P1\)</span>). All columns except <span class="math notranslate nohighlight">\(T_0\)</span> are
+standardized over the reflection set.</p></li>
+<li><p><strong>Symmetry factor <span class="math notranslate nohighlight">\(\epsilon_h\)</span> and pseudo-translation:</strong> when no dominant
+pseudo-translation is active, <span class="math notranslate nohighlight">\(\log m_h = 0\)</span> — the space-group symmetry
+enhancement factor <span class="math notranslate nohighlight">\(\epsilon_h\)</span> for special zones is <strong>not</strong> applied
+separately to <span class="math notranslate nohighlight">\(\Sigma_h\)</span> (centricity is still applied). When
+<code class="docutils literal notranslate"><span class="pre">--pseudo-translation</span> <span class="pre">auto</span></code> detects a dominant translation, TorchSX installs
+<span class="math notranslate nohighlight">\(m_h = \epsilon_h\,g(h)\)</span>, combining <span class="math notranslate nohighlight">\(\epsilon_h\)</span> with the fitted phase
+modulation <span class="math notranslate nohighlight">\(g(h)\)</span> alongside phase features in the scale network and a <code class="docutils literal notranslate"><span class="pre">phase</span></code>
+term in the tether (see <a class="reference internal" href="cli.html#pseudo-translation"><span class="std std-ref">Pseudo-translation</span></a>).</p></li>
+</ul>
+</section>
+<section id="empirical-bayes-solve">
+<h3>Empirical-Bayes solve<a class="headerlink" href="#empirical-bayes-solve" title="Link to this heading">¶</a></h3>
+<p>The surface coefficients <span class="math notranslate nohighlight">\(\boldsymbol{\omega}\)</span> are solved by empirical Bayes
+(type-II maximum likelihood) rather than trained as network weights. On each
+training batch, and again on the full accumulated log-likelihood curves of each
+state at merge readout, TorchSX maximizes <span class="math notranslate nohighlight">\(\sum_h \log Z_h(\boldsymbol{\omega})\)</span>
+by damped Newton steps in double precision. When fewer than 50 observed
+reflections per coefficient are present, the surface stays at its starting
+surface (the initial Wilson fit during training, or the checkpoint’s stored
+surface during <code class="docutils literal notranslate"><span class="pre">torchsx.merge</span></code>). Because the marginal likelihood is stationary
+at <span class="math notranslate nohighlight">\(\hat{\boldsymbol{\omega}}\)</span>, the gradient with respect to the network
+weights does not differentiate through the Newton solve.</p>
+</section>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="evaluation.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">Evaluating merges and diagnostics</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="how_it_works.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">How TorchSX works</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, Hans Peter Seidel
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">The Wilson prior and prior shrinkage</a><ul>
+<li><a class="reference internal" href="#three-regimes-of-one-reflection-s-posterior">1. Three regimes of one reflection’s posterior</a></li>
+<li><a class="reference internal" href="#consequences-for-downstream-statistics">2. Consequences for downstream statistics</a><ul>
+<li><a class="reference internal" href="#ordinary-cc1-2-versus-flat-cc1-2">Ordinary CC1/2 versus flat CC1/2</a></li>
+<li><a class="reference internal" href="#uncertainty-calibration-z-scores">Uncertainty calibration (<span class="math notranslate nohighlight">\(z\)</span>-scores)</a></li>
+<li><a class="reference internal" href="#light-minus-dark-differences">Light-minus-dark differences</a></li>
+<li><a class="reference internal" href="#resolution-fall-off-and-r-free">Resolution fall-off and R-free</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#why-the-prior-is-kept-prior-none-and-python-estimators">3. Why the prior is kept (<code class="docutils literal notranslate"><span class="pre">--prior</span> <span class="pre">none</span></code> and Python estimators)</a></li>
+<li><a class="reference internal" href="#measuring-prior-dominance-on-your-own-data">4. Measuring prior dominance on your own data</a></li>
+<li><a class="reference internal" href="#details-prior-forms-basis-and-empirical-bayes-solve">5. Details: prior forms, basis and empirical-Bayes solve</a><ul>
+<li><a class="reference internal" href="#wilson-distributions">Wilson distributions</a></li>
+<li><a class="reference internal" href="#smooth-surface-and-epsilon-h">Smooth surface and <span class="math notranslate nohighlight">\(\epsilon_h\)</span></a></li>
+<li><a class="reference internal" href="#empirical-bayes-solve">Empirical-Bayes solve</a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="_static/documentation_options.js?v=f129cdf0"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/scripts/furo.js?v=46bd48cc"></script>
+    <script src="_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="_static/copybutton.js?v=fd10adb8"></script>
+    <script>window.MathJax = {"tex": {"inlineMath": [["$", "$"], ["\\(", "\\)"]], "displayMath": [["$$", "$$"], ["\\[", "\\]"]]}, "options": {"processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
+    <script defer="defer" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js"></script>
+    </body>
+</html>
