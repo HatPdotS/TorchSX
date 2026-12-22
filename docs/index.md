@@ -15,12 +15,12 @@ difference-map calculation.
 ::::{container} doc-figure
 
 ```{image} ../assets/torchsx-overview.webp
-:alt: TorchSX overview: raw reflection scatter, amortized latent-scale merging (ALSM), and tubulin light-minus-dark difference maps
+:alt: TorchSX overview: raw reflection scatter, amortized latent-scale merging (ALSM), merged noise across three systems, and tubulin light-minus-dark difference maps
 :class: only-light
 ```
 
 ```{image} ../assets/torchsx-overview-dark.webp
-:alt: TorchSX overview: raw reflection scatter, amortized latent-scale merging (ALSM), and tubulin light-minus-dark difference maps
+:alt: TorchSX overview: raw reflection scatter, amortized latent-scale merging (ALSM), merged noise across three systems, and tubulin light-minus-dark difference maps
 :class: only-dark
 ```
 
@@ -33,9 +33,11 @@ asymmetric log-space scatter distribution for each observation from its crystal
 context with the observation's own intensity masked; each observation's
 likelihood is integrated against detection noise and combined with a Wilson
 prior to yield the reflection's posterior and marginal likelihood.
-**(3)** Light-minus-dark difference maps of azo-combretastatin unbinding from
-tubulin (all 62,000 images per state, $\pm 3\text{–}6\sigma$) and correlation
-with true $\Delta F$ against images per state.
+**(3)** Relative noise-to-signal after merging across three datasets (small
+molecule, tubulin and bacteriorhodopsin). **(4)** Light-minus-dark difference
+maps of azo-combretastatin unbinding from tubulin (all 62,000 images per state,
+$\pm 3\text{–}6\sigma$) and correlation with true $\Delta F$ against images per
+state.
 :::
 
 ::::

@@ -26,7 +26,7 @@ under an empirical-Bayes Wilson prior.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HatPdotS/TorchSX/master/assets/torchsx-overview-dark.webp">
-    <img src="https://raw.githubusercontent.com/HatPdotS/TorchSX/master/assets/torchsx-overview.webp" alt="TorchSX overview: raw reflection scatter, amortized latent-scale merging (ALSM), and tubulin light-minus-dark difference maps" width="100%">
+    <img src="https://raw.githubusercontent.com/HatPdotS/TorchSX/master/assets/torchsx-overview.webp" alt="TorchSX overview: raw reflection scatter, amortized latent-scale merging (ALSM), merged noise across three systems, and tubulin light-minus-dark difference maps" width="100%">
   </picture>
 </p>
 
@@ -37,10 +37,12 @@ noise. **(2)** A shared scale network predicts a scale *K* and an asymmetric
 log-space scatter distribution for each observation from its crystal context
 with the observation's own intensity masked; each observation's likelihood is
 integrated against detection noise and combined with a Wilson prior to yield
-the reflection's posterior and marginal likelihood. **(3)** Light-minus-dark
-difference maps of azo-combretastatin unbinding from tubulin, 1 ns after light
-activation (Wranik et al.<sup>[1](#references)</sup>; 62,000 images per state,
-±3–6σ), and correlation with true ΔF against images per state.
+the reflection's posterior and marginal likelihood. **(3)** Relative
+noise-to-signal after merging across three datasets (small molecule, tubulin
+and bacteriorhodopsin). **(4)** Light-minus-dark difference maps of
+azo-combretastatin unbinding from tubulin, 1 ns after light activation
+(Wranik et al.<sup>[1](#references)</sup>; 62,000 images per state, ±3–6σ),
+and correlation with true ΔF against images per state.
 
 ## What it does
 
