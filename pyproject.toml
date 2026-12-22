@@ -37,6 +37,7 @@ dependencies = [
 
 [project.urls]
 Repository = "https://github.com/HatPdotS/TorchSX"
+Documentation = "https://torchsx.readthedocs.io"
 
 [project.scripts]
 "torchsx.train" = "torchsx.cli.train:main"
@@ -46,6 +47,12 @@ Repository = "https://github.com/HatPdotS/TorchSX"
 
 [project.optional-dependencies]
 dev = ["pytest>=6.0", "black>=21.5", "isort>=5.9"]
+docs = [
+    "sphinx>=7.3",
+    "myst-parser>=3.0",
+    "furo>=2024.8.6",
+    "sphinx-copybutton>=0.5.2",
+]
 
 [tool.setuptools.packages.find]
 include = ["torchsx*"]
