@@ -547,11 +547,10 @@ class PosteriorMergeTarget(nn.Module):
                 posterior_node_sums,
             )
             q, lik = objective.quadrature, objective.likelihood
-            sig_b2 = q._sig_b2(lik, bg)
-            p = q.grid_params(n_ph, bg, sig_b2, q._bg_mean_offset(lik), noise)
+            p = q._params_for(lik, n_ph, bg, meta, noise)
             return posterior_node_sums(
                 base, scatter.mixture_obs(meta), v_nodes, hkl_id,
-                n_ph, p, q.n_points, sig_b2=sig_b2, n_hkl=self.n_hkl,
+                n_ph, p, q.n_points, sig_b2=p["sig_b2"], n_hkl=self.n_hkl,
                 noise=noise,
             )
 

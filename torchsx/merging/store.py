@@ -56,7 +56,7 @@ RECORD = np.dtype([
     ("hkl_idx", "<i4"), ("panel_id", "<i4"),
     ("fs", "<f4"), ("ss", "<f4"), ("peak", "<f4"), ("background", "<f4"),
     ("ewald_offset", "<f4"), ("qx", "<f4"), ("qy", "<f4"), ("qz", "<f4"),
-    ("n_pix", "<f4"),
+    ("n_pix", "<f4"), ("bg_var_coef", "<f4"),
 ])
 RECORD_WIDTH = len(RECORD.names)
 _COL = {name: i for i, name in enumerate(RECORD.names)}
@@ -319,6 +319,7 @@ class StoreObsInfo:
     crystal_res: Tensor             # (n_crystals,) diffraction limit
     crystal_beam_energy: Tensor     # (n_crystals,) photon energy of the crystal's image
     has_sigma: bool
+    has_bg_var_coef: bool = False
     delay_bin_idx: Tensor | None = None
     unique_timepoints: Tensor | None = None
     #: ``(n_crystals, n_states)`` bool: the states of each crystal, when one may
@@ -363,6 +364,7 @@ class PreparedStore:
             crystal_res=t["crystal_res"],
             crystal_beam_energy=t["crystal_beam_energy"],
             has_sigma=bool(meta["has_sigma"]),
+            has_bg_var_coef=bool(meta.get("has_bg_var_coef", False)),
             delay_bin_idx=t.get("delay_bin_idx"),
             unique_timepoints=t.get("unique_timepoints"),
         )
@@ -463,6 +465,7 @@ class PreparedStore:
             sigma=col("sigma") if self.obs_info.has_sigma else None,
             q_dir=f[:, _COL["qx"]:_COL["qz"] + 1].contiguous(),
             n_pix=col("n_pix"),
+            bg_var_coef=col("bg_var_coef") if self.obs_info.has_bg_var_coef else None,
             beam_energy=t["energy"][cid],
             crystal_res=t["res"][cid],
             crystal_feat=t["feat"],
