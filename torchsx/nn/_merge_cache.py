@@ -129,6 +129,7 @@ class MergePredictionCache:
         *,
         fixed_gaussian: bool,
         has_panel: bool,
+        has_bg_var_coef: bool = False,
         ram_budget_bytes: int | None = None,
     ) -> None:
         self.n_crystals_total = int(n_crystals_total)
@@ -136,12 +137,23 @@ class MergePredictionCache:
         self.n_components = int(n_components)
         self.fixed_gaussian = bool(fixed_gaussian)
         self.has_panel = bool(has_panel)
+        self.has_bg_var_coef = bool(has_bg_var_coef)
 
         # Layout (all 4-byte columns in a float32/int32 matrix of width W):
         # 0: raw_log_K (f32), 1: log_e_s (f32), 2: n_ph (f32), 3: bg (f32),
-        # 4: hkl_idx (i32), [5: panel_id (i32)], mix_start..width: mix (f32)
-        self._col_panel = 5 if self.has_panel else -1
-        self._col_mix = 6 if self.has_panel else 5
+        # 4: hkl_idx (i32), [panel_id (i32)], [bg_var_coef (f32)], mix_start..width: mix (f32)
+        col = 5
+        if self.has_panel:
+            self._col_panel = col
+            col += 1
+        else:
+            self._col_panel = -1
+        if self.has_bg_var_coef:
+            self._col_bg_var_coef = col
+            col += 1
+        else:
+            self._col_bg_var_coef = -1
+        self._col_mix = col
         self._mix_stored = 4 * self.n_components if self.fixed_gaussian else 5 * self.n_components
         self.width = self._col_mix + self._mix_stored
         self.row_bytes = 4 * self.width
@@ -231,6 +243,10 @@ class MergePredictionCache:
                    if meta.panel_id is not None
                    else torch.zeros(n, device=dev, dtype=torch.int32))
             packed_i32[:, self._col_panel] = pid
+        if self.has_bg_var_coef:
+            if meta.bg_var_coef is None:
+                raise ValueError("MergePredictionCache(has_bg_var_coef=True) requires ObsInfo.bg_var_coef")
+            packed[:, self._col_bg_var_coef] = meta.bg_var_coef.detach().float()
         mix = pred_raw.mix.detach().float()
         packed[:, self._col_mix:] = mix[:, :self._mix_stored]
 
@@ -361,6 +377,8 @@ class MergePredictionCache:
             hkl_idx = gpu_i32[:, 4].to(torch.int64)
             panel_id = (gpu_i32[:, self._col_panel].to(torch.int64)
                         if self.has_panel else None)
+            bg_var_coef = (gpu[:, self._col_bg_var_coef].contiguous()
+                           if self.has_bg_var_coef else None)
 
             if self.fixed_gaussian:
                 mix = torch.empty((total, 5 * self.n_components), device=device, dtype=torch.float32)
@@ -382,6 +400,7 @@ class MergePredictionCache:
                 n_crystals=self.n_crystals_total,
                 panel_id=panel_id,
                 obs_id=obs_id,
+                bg_var_coef=bg_var_coef,
             )
             pred_raw = ScalePrediction(
                 log_K=raw_log_K,
