@@ -1434,6 +1434,7 @@ class AmortizedTrainer:
                     n_components=self.scale.scatter.n_components,
                     fixed_gaussian=self.scale.scatter.fixed_gaussian,
                     has_panel=getattr(self.objective, "detector_noise", None) is not None,
+                    has_bg_var_coef=bool(getattr(self.objective.likelihood, "bg_var_per_obs", False)),
                 )
                 populate = True
                 if self._merge_cache_shared and self._merge_cache is None:

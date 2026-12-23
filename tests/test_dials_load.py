@@ -338,3 +338,54 @@ def test_prepare_observations_and_store_builder_dials_parity(tmp_path):
     torch.testing.assert_close(mat.bg[o2], prep.bg[o1], atol=1e-5, rtol=1e-5)
     torch.testing.assert_close(mat.obs_info.bg_var_coef[o2], prep.obs_info.bg_var_coef[o1], atol=1e-5, rtol=1e-5)
     store.close()
+
+
+def test_merge_prediction_cache_preserves_bg_var_coef():
+    import torch
+    from torchsx.merging.observations import ObsInfo
+    from torchsx.nn._merge_cache import MergePredictionCache
+    from torchsx.nn.heads import ScalePrediction
+
+    for ram_mb in (1024, 0):  # test both RAM and disk spill backends
+        cache = MergePredictionCache(
+            n_crystals_total=2,
+            n_obs_capacity=5,
+            n_components=1,
+            fixed_gaussian=True,
+            has_panel=True,
+            has_bg_var_coef=True,
+            ram_budget_bytes=ram_mb * (1 << 20),
+        )
+        try:
+            bvc = torch.tensor([1.15, 2.30, 0.85, 3.10, 1.40], dtype=torch.float32)
+            meta = ObsInfo(
+                crystal_id=torch.tensor([0, 0, 0, 1, 1]),
+                s_sq=torch.zeros(5),
+                hkl_idx=torch.tensor([10, 11, 12, 10, 13]),
+                n_crystals=2,
+                panel_id=torch.tensor([0, 1, 2, 1, 0]),
+                bg_var_coef=bvc,
+            )
+            pred = ScalePrediction(
+                log_K=torch.zeros(5),
+                log_w=torch.empty(0),
+                log_e_s=torch.zeros(5),
+                mix=torch.zeros(5, 5),
+            )
+            cache.append_batch(
+                torch.tensor([0, 1]),
+                torch.tensor([3, 2]),
+                pred,
+                torch.ones(5),
+                torch.ones(5) * 5.0,
+                meta,
+            )
+            batches = list(cache.iter_batches(torch.tensor([1, 0]), max_obs=10, device=torch.device("cpu")))
+            assert len(batches) == 1
+            meta_out, _, _, _ = batches[0]
+            assert meta_out.bg_var_coef is not None
+            expected = torch.tensor([3.10, 1.40, 1.15, 2.30, 0.85], dtype=torch.float32)
+            assert torch.allclose(meta_out.bg_var_coef, expected)
+            assert torch.equal(meta_out.panel_id, torch.tensor([1, 0, 0, 1, 2]))
+        finally:
+            cache.close()
