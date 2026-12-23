@@ -102,14 +102,24 @@ def parse_gain(value) -> str | float:
     return gain
 
 
+def per_reflection_counts(spec: MeasurementSpec | None) -> bool:
+    """Whether the source records per-reflection foreground/background pixel counts (e.g. DIALS)."""
+    return spec is not None and spec.pixel_count_definition == "per_reflection"
+
+
 def validate_measurement(spec: MeasurementSpec | None, *, explicit_rings: bool) -> None:
-    """Gate the present likelihood by semantics, never by producer name."""
+    """Gate the present likelihood by semantics, never by producer name.
+
+    Supports both ring integration with one aperture per run (CrystFEL/probixi)
+    and summation over per-reflection shoebox masks (DIALS stills/SSX).
+    """
     if spec is None:  # legacy cache/reader, with an explicit historical recipe
         if explicit_rings:
             return
         raise ValueError("Measurement metadata unavailable; supply --int-radius and --gain.")
     if spec.schema_version != 1:
         raise ValueError(f"Unsupported measurement schema {spec.schema_version}")
+    per_refl = per_reflection_counts(spec)
     expected = {
         "intensity_definition": "background_subtracted_sum",
         "background_definition": "local_mean_per_pixel",
@@ -124,13 +134,18 @@ def validate_measurement(spec: MeasurementSpec | None, *, explicit_rings: bool) 
                    "expected 'adu' and 'adu/pixel' or 'photon' and 'photon/pixel'")
     if spec.upstream_corrections:
         bad.append(f"upstream_corrections {list(spec.upstream_corrections)} were applied, expected none")
-    if spec.integration_method not in (None, "rings"):
-        bad.append(f"integration_method is {spec.integration_method!r}, expected 'rings'")
+    allowed_methods = ("summation",) if per_refl else (None, "rings")
+    if spec.integration_method not in allowed_methods:
+        bad.append(f"integration_method is {spec.integration_method!r}, expected {allowed_methods[-1]!r}")
     if bad:
         sources = ", ".join(spec.source_files) or "the input"
         raise ValueError(f"Unsupported measurement semantics in {sources}: " + "; ".join(bad)
-                         + ". The noise model needs background-subtracted ring sums with "
-                         "their supplied sigma, as written by CrystFEL ring integration.")
+                         + ". The noise model needs background-subtracted sums with "
+                         "their supplied sigma.")
+    if per_refl:
+        if explicit_rings:
+            raise ValueError("The source records per-reflection pixel counts; --int-radius does not apply.")
+        return
     recipe = "-".join((spec.integration_method or "rings", *spec.integration_modifiers))
     if plane and recipe not in _PLANE_WARNED:
         # Validation runs at several stages of one run; warn once per recipe.
@@ -148,14 +163,23 @@ def validate_measurement(spec: MeasurementSpec | None, *, explicit_rings: bool) 
 
 @dataclass(frozen=True)
 class ResolvedMeasurement:
-    radii: tuple[float, float, float]
+    """``radii`` is ``None`` when the source records per-reflection pixel counts.
+
+    ``gain_table`` is a checkpoint's per-reflection gain calibration
+    (``merging.hkl.background_gain``), reused instead of recalibrating.
+    """
+    radii: tuple[float, float, float] | None
     gain: str | float
     provenance: tuple[tuple[str, str], ...]
     overrides: tuple[str, ...] = ()
+    gain_table: dict | None = None
 
     def to_dict(self) -> dict:
-        return {"schema_version": 1, "radii": list(self.radii), "gain": self.gain,
-                "provenance": dict(self.provenance), "overrides": list(self.overrides)}
+        return {"schema_version": 1,
+                "radii": None if self.radii is None else list(self.radii),
+                "gain": self.gain,
+                "provenance": dict(self.provenance),
+                "overrides": list(self.overrides)}
 
 
 def resolve_measurement(spec: MeasurementSpec | None, *, radii=None, gain=None,
@@ -169,23 +193,36 @@ def resolve_measurement(spec: MeasurementSpec | None, *, radii=None, gain=None,
     checkpoint_gain = (d.get("measurement") or {}).get("gain_adu_per_photon", d.get("gain"))
     source_radii = spec.radii if spec else None
     checkpoint_radii = d.get("radii")
-    resolved_radii = radii if radii is not None else (
-        checkpoint_radii if checkpoint_radii is not None else source_radii)
-    if resolved_radii is None:
-        raise ValueError("Integration radii unavailable; supply --int-radius R_PEAK,R_GAP,R_BG.")
-    resolved_radii = parse_radii(resolved_radii)
-    from torchsx.merging.hkl.noise import _crystfel_pixel_counts
-    if min(_crystfel_pixel_counts(*resolved_radii)) <= 0:
-        raise ValueError("--int-radius must define nonempty peak and background masks.")
-    explicit_rings = radii is not None or d.get("radii") is not None
-    validate_measurement(spec, explicit_rings=explicit_rings)
+    explicit_rings = radii is not None or checkpoint_radii is not None
+    gain_table = None
+    if per_reflection_counts(spec):
+        validate_measurement(spec, explicit_rings=explicit_rings)
+        resolved_radii = None
+        if gain is None:
+            gain_table = (d.get("measurement") or {}).get("gain_table")
+            if gain_table is not None:
+                checkpoint_gain = "auto"
+    else:
+        resolved_radii = radii if radii is not None else (
+            checkpoint_radii if checkpoint_radii is not None else source_radii)
+        if resolved_radii is None:
+            raise ValueError("Integration radii unavailable; supply --int-radius R_PEAK,R_GAP,R_BG.")
+        resolved_radii = parse_radii(resolved_radii)
+        from torchsx.merging.hkl.noise import _crystfel_pixel_counts
+        if min(_crystfel_pixel_counts(*resolved_radii)) <= 0:
+            raise ValueError("--int-radius must define nonempty peak and background masks.")
+        validate_measurement(spec, explicit_rings=explicit_rings)
     resolved_gain = parse_gain(gain if gain is not None else checkpoint_gain)
     legacy_stream_request = spec is None and resolved_gain == "trust_input"
     if resolved_gain == "trust_input" and not legacy_stream_request and (spec is None or (
             spec.intensity_unit != "photon" and not spec.gain_declarations)):
         raise ValueError("Detector gain unavailable; supply --gain (ADU/photon), auto or calibrate.")
-    provenance = (("radii", "explicit" if radii is not None else "checkpoint" if d.get("radii") is not None else "source"),
-                  ("gain", "explicit" if gain is not None else "checkpoint" if checkpoint_gain is not None else "source"))
+    provenance = (
+        ("radii", "per_reflection" if resolved_radii is None
+                  else "explicit" if radii is not None
+                  else "checkpoint" if checkpoint_radii is not None else "source"),
+        ("gain", "explicit" if gain is not None else "checkpoint" if checkpoint_gain is not None else "source"),
+    )
     overrides = []
     if source_radii is not None and resolved_radii != source_radii:
         overrides.append(f"radii {source_radii} from source -> {resolved_radii}")
@@ -193,7 +230,7 @@ def resolve_measurement(spec: MeasurementSpec | None, *, radii=None, gain=None,
         overrides.append(f"checkpoint gain {checkpoint_gain} -> {resolved_gain}")
     if resolved_gain not in ("trust_input", "auto") and spec and spec.gain_declarations:
         overrides.append(f"source gain declarations overridden by {resolved_gain}")
-    return ResolvedMeasurement(resolved_radii, resolved_gain, provenance, tuple(overrides))
+    return ResolvedMeasurement(resolved_radii, resolved_gain, provenance, tuple(overrides), gain_table)
 
 
 def legacy_stream_gain(core) -> float:

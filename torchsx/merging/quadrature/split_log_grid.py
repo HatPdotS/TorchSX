@@ -157,7 +157,9 @@ class SplitLogGrid(Quadrature):
 
     @torch.no_grad()
     def grid_params(self, n_ph: Tensor, bg: Tensor, sig_b2: Tensor | None,
-                    bg_mean_offset: float = 0.0, noise=None) -> dict:
+                    bg_mean_offset: float = 0.0, noise=None, *,
+                    bg_var_coef: Tensor | None = None,
+                    bg_mean_per_obs: bool = False) -> dict:
         """Per-observation window and dense-zone parameters, plus ``log L(0)``.
 
         Returns float ``(M,)`` tensors ``x_lo, h1, d_lo, h_d, d_hi, h2, log_L0``
@@ -181,9 +183,13 @@ class SplitLogGrid(Quadrature):
         ``s2``) are returned for the gradients.
         """
         # sig_b2 is a fresh tensor on every call; key on its *coefficient*
-        bvf = None if sig_b2 is None else float(self._last_bvf)
-        key = (id(n_ph), id(bg), bvf, float(bg_mean_offset), n_ph.numel(),
-               None if noise is None else tuple(id(t) for t in noise))
+        if bg_var_coef is not None:
+            key = (id(n_ph), id(bg), "per_obs", id(bg_var_coef), bool(bg_mean_per_obs),
+                   n_ph.numel(), None if noise is None else tuple(id(t) for t in noise))
+        else:
+            bvf = None if sig_b2 is None else float(self._last_bvf)
+            key = (id(n_ph), id(bg), bvf, float(bg_mean_offset), n_ph.numel(),
+                   None if noise is None else tuple(id(t) for t in noise))
         if self._cache_key == key and self._cache_val is not None:
             return self._cache_val
 
@@ -192,7 +198,12 @@ class SplitLogGrid(Quadrature):
         # Everything below -- the window, the dense zone, log L(0) -- is the
         # geometry of the integrand, so it is built from the background the
         # detection model actually uses, not from the raw estimate.
-        bg_model = bg + bg_mean_offset if bg_mean_offset else bg
+        if bg_var_coef is not None:
+            coef = bg_var_coef.to(device=bg.device, dtype=bg.dtype)
+            bg_model = bg + coef if bg_mean_per_obs else bg
+            sig_b2 = coef * bg.clamp(min=0.0)
+        else:
+            bg_model = bg + bg_mean_offset if bg_mean_offset else bg
         lam0 = bg_model.clamp(min=1e-6)
         s2 = sig_b2 if sig_b2 is not None else torch.zeros_like(lam0)
         s0 = (n - bg_model).clamp(min=0.0)
@@ -257,13 +268,13 @@ class SplitLogGrid(Quadrature):
             n1=n1.to(torch.int32).contiguous(),
             n1d=(n1 + nd).to(torch.int32).contiguous(),
             log_L0=log_L0.contiguous(), x_hi=x_hi, logpeak=logpeak, iphi0=iphi,
-            bg_model=bg_model, g0=g0.contiguous(), N0=A0, lam0=lam0, s2=s2,
+            bg_model=bg_model, sig_b2=sig_b2, g0=g0.contiguous(), N0=A0, lam0=lam0, s2=s2,
             noise=None if nz is None else tuple(t.contiguous() for t in nz),
         )
         self._cache_key, self._cache_val = key, out
         # keep the keyed tensors alive so their addresses cannot be recycled
         # under the cache
-        self._cache_ref = (n_ph, bg, sig_b2, noise)
+        self._cache_ref = (n_ph, bg, bg_var_coef, sig_b2, noise)
         return out
 
     @staticmethod
@@ -300,10 +311,9 @@ class SplitLogGrid(Quadrature):
                 and isinstance(likelihood, Poisson)):
             mix = scatter.mixture_obs(meta)
             if mix.dtype == torch.float32:
-                sig_b2 = self._sig_b2(likelihood, bg)
-                p = self.grid_params(n_ph, bg, sig_b2, self._bg_mean_offset(likelihood))
+                p = self._params_for(likelihood, n_ph, bg, meta)
                 return marginalize_gaussian_mixture(log_mean, n_ph, mix, p, self.n_points,
-                                                     sig_b2=sig_b2)
+                                                     sig_b2=p["sig_b2"])
         return super().marginalize_mixture(
             scatter, likelihood, log_mean, n_ph, bg, params, meta, obs_range,
         )
@@ -315,6 +325,20 @@ class SplitLogGrid(Quadrature):
 
     def _bg_mean_offset(self, likelihood: DetectionLikelihood) -> float:
         return float(getattr(likelihood, "bg_mean_offset", 0.0) or 0.0)
+
+    def _params_for(self, likelihood: DetectionLikelihood, n_ph: Tensor,
+                    bg: Tensor, meta: ObsInfo | None = None, noise=None) -> dict:
+        if getattr(likelihood, "bg_var_per_obs", False):
+            coef = getattr(meta, "bg_var_coef", None)
+            if coef is None:
+                raise ValueError("Poisson(bg_var_per_obs=True) requires ObsInfo.bg_var_coef")
+            return self.grid_params(
+                n_ph, bg, None, 0.0, noise,
+                bg_var_coef=coef,
+                bg_mean_per_obs=bool(getattr(likelihood, "bg_mean_per_obs", False)),
+            )
+        sig_b2 = self._sig_b2(likelihood, bg)
+        return self.grid_params(n_ph, bg, sig_b2, self._bg_mean_offset(likelihood), noise)
 
     def marginalize_signal(
         self,
@@ -335,12 +359,11 @@ class SplitLogGrid(Quadrature):
         K = self.n_points
         log_alpha_obs, log_beta_obs = scatter.log_alpha_beta_obs(params, meta)
         log_alpha_hi_obs = scatter.log_alpha_hi_obs(params, meta)   # None = symmetric
-        sig_b2 = self._sig_b2(likelihood, bg)
         # The RAW bg goes down to grid_params -- it is what the cache keys on
         # and pins; the shifted background comes back as `p["bg_model"]` and is
         # what the integrand below (and the kernel) must use.
-        p = self.grid_params(n_ph, bg, sig_b2, self._bg_mean_offset(likelihood), noise)
-        bg_model = p["bg_model"]
+        p = self._params_for(likelihood, n_ph, bg, meta, noise)
+        bg_model, sig_b2 = p["bg_model"], p["sig_b2"]
         log_L0 = p["log_L0"] if noise is None else _l0_with_grad(p, noise)
 
         # analytic tail: L(0) * P(eps <= x_lo - log_mean)

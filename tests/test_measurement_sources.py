@@ -142,8 +142,10 @@ def test_named_dispatch_and_unknown_kinds(stream_file):
     assert stream.measurement.producer == "crystfel"
     with pytest.raises(FileNotFoundError, match="x.duckdb"):  # probixi dispatches to its reader
         SFXStream.read(SourceInput("probixi", {"database": "x.duckdb"}))
-    with pytest.raises(ValueError, match="Unknown datasource kind"):
+    with pytest.raises(FileNotFoundError, match="x.expt"):  # dials dispatches to its reader
         SFXStream.read(SourceInput("dials", {"experiments": "x.expt", "reflections": "x.refl"}))
+    with pytest.raises(ValueError, match="Unknown datasource kind"):
+        SFXStream.read(SourceInput("unknown_source", {"path": "x.dat"}))
     with pytest.raises(ValueError, match="requires exactly"):
         SFXStream.read(SourceInput("crystfel", {"reflections": stream_file}))
 

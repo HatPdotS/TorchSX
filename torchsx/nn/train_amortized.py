@@ -721,9 +721,12 @@ class AmortizedTrainer:
         # calibration change when nothing about the residuals moved.  At a
         # typical background the term is as large as sigma^2 itself, so it is
         # not a refinement.
-        bvf = float(getattr(getattr(self.objective, "likelihood", None),
-                            "bg_var_factor", 0.0) or 0.0)
-        var_count = sigma**2 + bvf * bg.clamp(min=0.0)
+        lik = getattr(self.objective, "likelihood", None)
+        if getattr(lik, "bg_var_per_obs", False) and getattr(meta, "bg_var_coef", None) is not None:
+            bvf_obs = meta.bg_var_coef.to(device=bg.device, dtype=bg.dtype)
+        else:
+            bvf_obs = float(getattr(lik, "bg_var_factor", 0.0) or 0.0)
+        var_count = sigma**2 + bvf_obs * bg.clamp(min=0.0)
         noise = (self.objective.noise_terms(meta)
                  if hasattr(self.objective, "noise_terms") else None)
         if noise is not None:
@@ -735,7 +738,9 @@ class AmortizedTrainer:
         # E[n] = K*I0 + bg + offset, so the residual this metric standardises
         # has to subtract the same background the loss used.  (Small at a
         # typical background -- it keeps the metric honest, it is not a fix.)
-        resid = (n_ph - bg - _bg_mean_offset(self.objective)) - K * I0
+        bg_off = (bvf_obs if getattr(lik, "bg_mean_per_obs", False)
+                  else _bg_mean_offset(self.objective))
+        resid = (n_ph - bg - bg_off) - K * I0
         tgt = MergeTargetOut(
             log_I0=I0.clamp(min=1e-12).log(), I0=I0, resid=resid, var=var,
             z=resid / var.sqrt(),
@@ -1065,7 +1070,9 @@ class AmortizedTrainer:
                     # checkpoint (see _pipeline's kind check) instead of merging
                     # it at the uncorrected background convention.
                     "kind": type(getattr(self.objective, "quadrature", None)).__name__
-                            + ("+bgmean" if _bg_mean_offset(self.objective) else ""),
+                            + ("+bgmean" if (_bg_mean_offset(self.objective)
+                                             or getattr(getattr(self.objective, "likelihood", None),
+                                                        "bg_mean_per_obs", False)) else ""),
                     "n_points": getattr(getattr(self.objective, "quadrature", None),
                                         "n_points", None),
                 },
@@ -1080,11 +1087,19 @@ class AmortizedTrainer:
                 # silent mismatch here changes the merge without any error.
                 "likelihood": {
                     "kind": type(getattr(self.objective, "likelihood", None)).__name__
-                            + ("+bgmean" if _bg_mean_offset(self.objective) else ""),
+                            + ("+bgmean" if (_bg_mean_offset(self.objective)
+                                             or getattr(getattr(self.objective, "likelihood", None),
+                                                        "bg_mean_per_obs", False)) else ""),
                     "bg_var_factor": float(getattr(
                         getattr(self.objective, "likelihood", None),
                         "bg_var_factor", 0.0) or 0.0),
                     "bg_mean_offset": _bg_mean_offset(self.objective),
+                    "bg_var_per_obs": bool(getattr(
+                        getattr(self.objective, "likelihood", None),
+                        "bg_var_per_obs", False)),
+                    "bg_mean_per_obs": bool(getattr(
+                        getattr(self.objective, "likelihood", None),
+                        "bg_mean_per_obs", False)),
                 },
                 "data": dict(self.data_recipe or {}),
                 "scale": {
@@ -1321,8 +1336,12 @@ class AmortizedTrainer:
                 sig = (n_ph - bg).double()
                 h = meta.hkl_idx
                 ratio = sig / K
+                bvf_cur = (meta.bg_var_coef.double()
+                           if getattr(self.objective.likelihood, "bg_var_per_obs", False)
+                           and getattr(meta, "bg_var_coef", None) is not None
+                           else bvf)
                 var = ((K * I0_ref[h].double()).clamp(min=0)
-                       + bg.double() * (1.0 + bvf))
+                       + bg.double() * (1.0 + bvf_cur))
                 # per-observation variance of (n - bg) under the trained model:
                 # counting term plus the multiplicative log-scatter of width w.
                 # The counting term is the model's (K I0_ref + bg), not the

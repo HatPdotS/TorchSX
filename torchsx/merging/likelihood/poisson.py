@@ -119,13 +119,19 @@ class Poisson(DetectionLikelihood):
     """
 
     def __init__(self, bg_var_factor: float = 0.0, *,
-                 bg_mean_offset: float = 0.0) -> None:
+                 bg_mean_offset: float = 0.0,
+                 bg_var_per_obs: bool = False,
+                 bg_mean_per_obs: bool = False) -> None:
         super().__init__()
         self.bg_var_factor = float(bg_var_factor)
+        self.bg_var_per_obs = bool(bg_var_per_obs)
+        self.bg_mean_per_obs = bool(bg_mean_per_obs)
         if not math.isfinite(bg_mean_offset) or bg_mean_offset < 0.0:
             raise ValueError("bg_mean_offset must be finite and non-negative, "
                              f"got {bg_mean_offset!r}")
-        if bg_mean_offset > 0.0 and self.bg_var_factor <= 0.0:
+        if self.bg_mean_per_obs and not self.bg_var_per_obs:
+            raise ValueError("bg_mean_per_obs=True needs bg_var_per_obs=True")
+        if bg_mean_offset > 0.0 and self.bg_var_factor <= 0.0 and not self.bg_var_per_obs:
             # Mean shifted but the estimate's variance unmodelled: the two are
             # the same annulus constant c = n_peak/n_bg, and correcting one
             # without the other is strictly worse than the uncorrected model.
@@ -133,20 +139,30 @@ class Poisson(DetectionLikelihood):
                              "are n_peak/n_bg and describe the same estimate")
         self.bg_mean_offset = float(bg_mean_offset)
 
-    def detection_params(self, bg: Tensor) -> tuple[Tensor, Tensor | None]:
-        if self.bg_mean_offset and bg.requires_grad:
+    def detection_params(self, bg: Tensor, bg_var_coef: Tensor | None = None
+                         ) -> tuple[Tensor, Tensor | None]:
+        has_mean_shift = bool(self.bg_mean_offset) or self.bg_mean_per_obs
+        if has_mean_shift and bg.requires_grad:
             # `SplitLogGrid.grid_params` is `no_grad`, so a shifted background
             # derived inside it would be silently detached; and the kernels'
             # analytic d log p/d bg is the plain-Poisson S2 statistic, which the
             # shift invalidates.  Refuse rather than return a wrong gradient.
             raise RuntimeError("bg_mean_offset does not support a learned "
                                "background (bg.requires_grad)")
+        if self.bg_var_per_obs:
+            if bg_var_coef is None:
+                raise ValueError("Poisson(bg_var_per_obs=True) requires per-observation "
+                                 "bg_var_coef (ObsInfo.bg_var_coef)")
+            coef = bg_var_coef.to(device=bg.device, dtype=bg.dtype)
+            bg_mean = bg + coef if self.bg_mean_per_obs else bg
+            return bg_mean, coef * bg.clamp(min=0.0)
         return (bg + self.bg_mean_offset if self.bg_mean_offset else bg), (
             self.bg_var_factor * bg.clamp(min=0.0)
             if self.bg_var_factor > 0.0 else None)
 
-    def log_prob_given_signal(self, n: Tensor, S: Tensor, bg: Tensor) -> Tensor:
-        bg_mean, sig_b2 = self.detection_params(bg)
+    def log_prob_given_signal(self, n: Tensor, S: Tensor, bg: Tensor,
+                              bg_var_coef: Tensor | None = None) -> Tensor:
+        bg_mean, sig_b2 = self.detection_params(bg, bg_var_coef)
         lam = S + bg_mean[:, None]
         lam = lam.clamp(min=1e-6)
         log_nf = torch.lgamma(n + 1)

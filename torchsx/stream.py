@@ -194,6 +194,36 @@ class SFXStream:
                                  clipped=clipped))
         return stream.symmetrize(separate_friedel=not merge_friedel)
 
+    @classmethod
+    def from_dials(
+        cls,
+        experiments,
+        reflections=None,
+        *,
+        spacegroup: str | None = None,
+        merge_friedel: bool = True,
+        require_flags: tuple[str, ...] = ("integrated_sum",),
+        exclude_flags: tuple[str, ...] | None = None,
+        n_workers: int = 1,
+    ) -> SFXStream:
+        """Load paired DIALS still-shot ``.expt`` and ``.refl`` files.
+
+        Supports both ``dials.stills_process`` outputs and ``xia2.ssx`` /
+        ``dials.ssx_integrate`` outputs without requiring cctbx or DIALS.
+        The space group is read from the crystal models when omitted.
+        """
+        from torchsx.io._dials import DEFAULT_EXCLUDE, load_dials
+
+        core = load_dials(
+            experiments,
+            reflections,
+            require_flags=require_flags,
+            exclude_flags=DEFAULT_EXCLUDE if exclude_flags is None else exclude_flags,
+            spacegroup=spacegroup,
+            n_workers=n_workers,
+        )
+        return cls(core).symmetrize(separate_friedel=not merge_friedel)
+
     def save(self, path: str | Path):
         """Save to .sfx (safetensors) format."""
         from torchsx.io._safetensors import save_sfx
