@@ -23,7 +23,8 @@ class DetectionLikelihood(nn.Module):
     ) -> Tensor:  # (M, K)
         ...
 
-    def detection_params(self, bg: Tensor) -> tuple[Tensor, Tensor | None]:
+    def detection_params(self, bg: Tensor, bg_var_coef: Tensor | None = None
+                         ) -> tuple[Tensor, Tensor | None]:
         """``(bg_mean, sig_b2)`` for the raw stored estimate ``bg``.
 
         ``bg_mean`` is the background the detection mean uses; ``sig_b2`` is the
