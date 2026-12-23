@@ -29,6 +29,7 @@ dependencies = [
     "safetensors>=0.4",  # the .sfx working format
     "matplotlib>=3.7",   # the figures of torchsx.observation-stats and torchsx.merge-stats
     "duckdb>=1.0",       # probixi's DuckDB runs (SFXStream.from_duckdb)
+    "msgpack>=1.0",      # DIALS reflection tables (.refl) (SFXStream.from_dials)
     # The .stream reader/writer (Rust), built from native/ in this repository and
     # released with torchsx. The pin follows native/Cargo.toml's minor version;
     # bump both (and PROTOCOL) when the Rust↔Python interface changes.
