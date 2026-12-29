@@ -140,9 +140,10 @@ def merge_products(tr, prep, args, names, wanted, *, spacegroup: str,
         sets = [(0, _export_crystals(tr, k) if getattr(tr, "external_heldout", None) is not None else None)]
         h1, h2 = _split_halves(tr, k, args.seed + 1000000007)
         sets += [(1, h1), (2, h2)]
-        merges = {half: tr.merge(crystals=crystals, condition=cond, estimator="posterior",
-                                 tether_readout=half == 0 and args.tether_report)
-                  for half, crystals in sets}
+        with tr.cached_merge():
+            merges = {half: tr.merge(crystals=crystals, condition=cond, estimator="posterior",
+                                     tether_readout=half == 0 and args.tether_report)
+                      for half, crystals in sets}
         post = merges[0]
         label = names[k] if k < len(names) else str(k)
         print(f"\nmerge [{label or 'all'}]: {post['n_crystals']:,} crystals", flush=True)

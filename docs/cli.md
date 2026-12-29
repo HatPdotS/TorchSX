@@ -42,7 +42,6 @@ torchsx.train --split NAME=PATH --split NAME=PATH --spacegroup SG -o RUN [option
 | `--warmup N` | 25 | Learning-rate warm-up, in updates: the first N of `--steps`, whatever the number of states. |
 | `--lr-schedule` | `constant` | Learning rate after the warm-up: `constant`, or `cosine` decay to zero at the last update. |
 | `--average-last N` | 5 | When the last N updates oscillate, validate, checkpoint and merge the mean of the network after each of them; 0 uses the last update alone. |
-| `--miss-frac F` | 0.03 | Initial weight of the miss component, a predicted reflection that recorded no signal; 0 turns it off. |
 | `--prior` | `wilson` | Intensity prior: `wilson`, the only one (see [Intensity prior](#intensity-prior)). |
 | `--tether TERMS` | `gauge` | Directions the likelihood leaves to the model, held at the raw counts; `none` turns it off (see [Sum-of-spots tether](#sum-of-spots-tether)). |
 | `--pseudo-translation` | `auto` | Finds translational pseudo-symmetry in the data and, with a dominant translation, handles its classes of reflections; `off` skips the search (see [Pseudo-translation](#pseudo-translation)). |
@@ -56,7 +55,7 @@ torchsx.train --split NAME=PATH --split NAME=PATH --spacegroup SG -o RUN [option
 | `-o`, `--out RUN` | | Run directory. |
 | `--no-merge` | | Stop after saving the checkpoints, for a separate `torchsx.merge`. |
 | `--tether-report` | off | Report the tether's terms over each state's merged observations in `merged.metrics.json` (see [Sum-of-spots tether](#sum-of-spots-tether)). |
-| `--free-from FILE` | 5 % new | Copy the free set from an `.mtz` (`R-free-flags` or `FreeR_flag`). |
+| `--free-from FILE` | 5 % new | Copy the free set from an `.mtz` (`R-free-flags` or `FreeR_flag`), or a `.pkl` of `{(h, k, l): flag}`. |
 | `--cache DIR` | `RUN/prepared` | Where the prepared observations are stored. The store depends on the inputs and the measurement settings, not on the states. With `--resume`, the store next to the checkpoint is used when there is one. |
 
 `torchsx.train --help` lists the same options.
@@ -100,13 +99,13 @@ with it, not the optimizer: the run starts a new optimizer, with its warm-up.
 `last.pt` continues from the end of a run and `best.pt` from its best
 validation loss.
 
-The checkpoint supplies what it supplies to `torchsx.merge`: the model, the
-miss component, the detector noise, the tether, the pseudo-translation classes
+The checkpoint supplies what it supplies to `torchsx.merge`: the model,
+the detector noise, the tether, the pseudo-translation classes
 and the measurement settings. The Wilson surface is not among them: every
 batch solves it on its own observations (see [Intensity prior](#intensity-prior)),
 so the run starts from the Wilson fit to its data like any other. The options
 that define a new model
-(`--miss-frac`, `--detector-noise`, `--noise-terms`, `--tether`,
+(`--detector-noise`, `--noise-terms`, `--tether`,
 `--pseudo-translation`) are therefore refused with `--resume`; the input,
 measurement and training options work as in any run. The streams are given
 again and may be the same data, more of it, or other states.
@@ -141,7 +140,11 @@ reproduces the merge written by `torchsx.train`.
 
 `-o` is a directory, as in `torchsx.train`. With one state it gets `merged.mtz`, its two halves and
 `merged.metrics.json`. With several states each gets its own set:
-`merged_dark.mtz`, `merged_dark_half1.mtz`, and so on.
+`merged_dark.mtz`, `merged_dark_half1.mtz`, and so on. `merged.resources.json`
+records the time and GPU memory of each phase.
+
+The network is run once per crystal: its predictions are kept from the first
+pass over the data and reused by the later passes and both halves.
 
 ## States
 
@@ -339,7 +342,7 @@ them, and every hidden observation is read out from the encoding in which it
 is hidden. For every observation whose measurement it sees, the network reads
 its intensity relative to the mean of its reflection over the whole input, and
 the log of that mean. The scatter distribution is a mixture of four Gaussians in
-log scale, plus the miss component (`--miss-frac`). The detector term is
+log scale. The detector term is
 Poisson counting on the spot and the background estimate.
 
 ## Pseudo-translation
@@ -390,8 +393,9 @@ The prepared observations are stored in `--cache` (default `RUN/prepared`;
 `torchsx.train --resume` when a store is there). A later run with the same
 inputs and preparation settings reuses it: the store records the input
 contents and settings, and a mismatch is an error rather than a silent reparse.
-Moved but identical files are accepted. For changed inputs or split
-assignments, give a new `--cache` path.
+Moved but identical files are accepted. For changed inputs, give a new
+`--cache` path; other states or split assignments reuse the store (see
+[States](#states)).
 
 The store holds the observations on disk; host memory holds the crystal and
 reflection tables and a few batches. Preparation reads the streams in blocks
@@ -399,6 +403,12 @@ into a temporary file next to the store, and training and merging read one
 batch of crystals at a time, the next while the current one is computed. The
 store needs about 56 bytes per observation of disk space, and the temporary
 file about 50 more while it is written.
+
+A merge keeps each crystal's predictions for its later passes, at about 100
+bytes per observation: in host memory up to 1.5 GiB
+(`TORCHSX_MERGE_CACHE_RAM_MB`), beyond that in an unlinked temporary file in
+`/scratch/$USER`, else `$TMPDIR` or the system's temporary directory, which
+needs that much free space while the merge runs.
 
 While it is built, the store stages in `CACHE.raw` and `CACHE.partial` next to
 it. A directory of either name that an interrupted build left behind is

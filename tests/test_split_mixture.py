@@ -119,7 +119,7 @@ def test_fused_values_and_gradients_against_float64_oracle(c, nodes, bvf):
 
 
 @CUDA
-def test_chunked_miss_component_and_gradients():
+def test_chunked_objective_and_gradients():
     n, c = 121, 4
     counts, bg, mu, mix = problem(n, c, "cuda", torch.float32)
     mu.requires_grad_(); mix.requires_grad_()
@@ -131,9 +131,8 @@ def test_chunked_miss_component_and_gradients():
     meta = Meta(ids[selected])
     sc = PredictedMixtureScatter(c, fixed_gaussian=True)
     sc.set_prediction(ids, mix)
-    obj = MarginalNLL(SplitLogGrid(96), Poisson(1.1641, bg_mean_offset=1.1641),
-                      miss_frac=0.05).cuda()
-    tensors = (mu, mix, obj.miss_logit)
+    obj = MarginalNLL(SplitLogGrid(96), Poisson(1.1641, bg_mean_offset=1.1641)).cuda()
+    tensors = (mu, mix)
     full = obj.log_prob(sc, None, mu, counts, bg, meta)
     gfull = torch.autograd.grad(full.sum(), tensors)
     obj.chunk_size = 23

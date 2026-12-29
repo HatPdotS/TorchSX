@@ -23,6 +23,13 @@ from torchsx.merging.hkl.stats import (
     completeness,
     multiplicity,
 )
+from torchsx.merging.hkl.detector_mask import (
+    DetectorShadowAccumulator,
+    DetectorShadowMask,
+    detect_detector_shadows,
+    resolve_detector_shadow_filter,
+    shell_edges_from_hkl,
+)
 from torchsx.merging.hkl.noise import PoissonNoiseModel
 
 __all__ = [
@@ -37,5 +44,10 @@ __all__ = [
     "filter_cell",
     "completeness",
     "multiplicity",
+    "DetectorShadowAccumulator",
+    "DetectorShadowMask",
+    "detect_detector_shadows",
+    "resolve_detector_shadow_filter",
+    "shell_edges_from_hkl",
     "PoissonNoiseModel",
 ]

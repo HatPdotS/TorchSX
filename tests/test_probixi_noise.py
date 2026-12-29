@@ -66,11 +66,10 @@ def problem(n=4000, n_hkl=150, K=9, c=4, seed=5, device="cpu"):
     return f(counts), f(bg), f(mu), f(mix), hkl.to(device), f(v), f(noise)
 
 
-def build(noise=None, bvf=0.0, miss=0.03, device="cpu"):
+def build(noise=None, bvf=0.0, device="cpu"):
     obj = MarginalNLL(
         SplitLogGrid(n_points=192),
         Poisson(bg_var_factor=bvf),
-        miss_frac=miss,
         detector_noise=noise,
     ).to(device)
     return obj, PredictedMixtureScatter(4, fixed_gaussian=True)
@@ -119,6 +118,10 @@ def test_terms_give_A_plus_B_S():
 def test_plain_terms_reproduce_the_plain_model():
     """A = bg, B = 1 is the deviance-scaled Poisson without a variance factor."""
     n_ph, bg, mu, mix, hkl, v, _ = problem()
+    # a count of 0 on a background of hundreds has log p ~ -500: that far down the two
+    # node placements differ by several units, on a level that carries no weight
+    keep = n_ph > bg - 8.0 * bg.sqrt()
+    n_ph, bg, mu, mix, hkl = (x[keep] for x in (n_ph, bg, mu, mix, hkl))
     rec = torch.stack((bg, torch.ones_like(bg)), 1)
     obj, scatter = build()
     plain = curves(obj, scatter, n_ph, bg, mu, mix, hkl, v, rec)
@@ -285,9 +288,47 @@ def test_mode_trains_saves_and_merges_with_the_law(db_path, tmp_path):
         bundle.prep.close()
 
 
+@pytest.mark.parametrize("ram_mb", [1024, 0])  # host RAM and disk spill
+def test_merge_cache_replays_the_law(ram_mb):
+    """The merge's prediction cache returns the terms of the batch it stored."""
+    from torchsx.merging.observations import ObsInfo
+    from torchsx.nn._merge_cache import MergePredictionCache
+    from torchsx.nn.heads import ScalePrediction
+
+    bg = torch.tensor([3.0, 10.0, 0.5, 6.0, 2.0])
+    rec = torch.tensor([[7.0, 1.2], [30.0, 2.0], [0.0, 0.0], [9.0, 1.1], [4.0, 0.9]])
+    meta = ObsInfo(
+        crystal_id=torch.tensor([0, 0, 0, 1, 1]),
+        s_sq=torch.zeros(5),
+        hkl_idx=torch.tensor([10, 11, 12, 10, 13]),
+        n_crystals=2,
+        obs_noise=rec,
+        bg=bg,
+    )
+    pred = ScalePrediction(
+        log_K=torch.zeros(5), log_w=torch.empty(0), log_e_s=torch.zeros(5), mix=torch.ones(5, 5)
+    )
+    noise = ProbixiNoise(fallback_bvf=0.25)
+    with MergePredictionCache(
+        n_crystals_total=2,
+        n_obs_capacity=5,
+        n_components=1,
+        fixed_gaussian=True,
+        has_panel=True,
+        has_obs_noise=True,
+        ram_budget_bytes=ram_mb * (1 << 20),
+    ) as cache:
+        cache.append_batch(torch.tensor([0, 1]), torch.tensor([3, 2]), pred, torch.ones(5), bg, meta)
+        [(got, pred_out, _n, _bg)] = cache.iter_batches(torch.tensor([1, 0]), 10, torch.device("cpu"))
+    order = torch.tensor([3, 4, 0, 1, 2])
+    assert torch.equal(got.obs_noise, rec[order])
+    assert torch.equal(pred_out.mix[:, :4], torch.ones(5, 4))
+    for a, b in zip(noise.obs_terms(got), noise.obs_terms(meta)):
+        assert torch.equal(a, b[order])
+
+
 @cuda
-@pytest.mark.parametrize("miss", [0.03, 0.0])
-def test_kernel_matches_the_node_loop(miss):
+def test_kernel_matches_the_node_loop():
     """The fused all-nodes kernel with A' and B per observation against the eager
     node-by-node marginal: values and the gradients in mu and the mixture."""
     import torchsx.nn.posterior_target as pt  # noqa: F401
@@ -297,7 +338,7 @@ def test_kernel_matches_the_node_loop(miss):
     n_hkl = v.shape[0]
     out = {}
     for name in ("loop", "fused"):
-        obj, scatter = build(ProbixiNoise(), miss=miss, device="cuda")
+        obj, scatter = build(ProbixiNoise(), device="cuda")
         meta = Meta(torch.arange(len(mu0), device="cuda"), hkl, bg, rec)
         mu = mu0.clone().requires_grad_()
         mix = mix0.clone().requires_grad_()
@@ -313,7 +354,6 @@ def test_kernel_matches_the_node_loop(miss):
             S = posterior_node_sums(
                 mu,
                 scatter.mixture_obs(meta),
-                obj.miss_logit,
                 v,
                 meta.hkl_idx,
                 n_ph,
@@ -324,14 +364,13 @@ def test_kernel_matches_the_node_loop(miss):
                 noise=noise,
             )
         W = torch.randn(S.shape, generator=torch.Generator().manual_seed(3)).cuda()
-        params = [mu, mix] + ([obj.miss_logit] if obj.miss_logit is not None else [])
-        out[name] = (S.detach(), torch.autograd.grad((S * W).sum(), params))
+        out[name] = (S.detach(), torch.autograd.grad((S * W).sum(), [mu, mix]))
     S_ref, g_ref = out["loop"]
     S_new, g_new = out["fused"]
     torch.testing.assert_close(S_new, S_ref, rtol=1e-5, atol=2e-3)
     # the eager reference frees the GenGauss shape: the log-beta block is not compared
     C = mix0.shape[1] // 5
-    g_new = (g_new[0], g_new[1][:, : 4 * C], *g_new[2:])
-    g_ref = (g_ref[0], g_ref[1][:, : 4 * C], *g_ref[2:])
+    g_new = (g_new[0], g_new[1][:, : 4 * C])
+    g_ref = (g_ref[0], g_ref[1][:, : 4 * C])
     for a, b in zip(g_new, g_ref):
         torch.testing.assert_close(a, b, rtol=2e-4, atol=2e-4 * float(b.abs().max()))

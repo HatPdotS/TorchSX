@@ -46,12 +46,13 @@ from torchsx.merging.store import FRAMES_FILE, RECORD, RECORD_WIDTH, PreparedSto
 
 #: One parsed observation before preparation, less its canonical Miller index
 #: (kept in a file of its own, the one column the resolution cut reads).
-#: ``observed`` is the measured index; unrecorded ``n_pix`` is 0, ``bg_model*`` and
-#: ``err_*`` (the source's variance law, ADU) NaN.  52 bytes.
+#: ``observed`` is the measured index; unrecorded ``n_pix`` is 0, every other
+#: unrecorded field NaN (``err_*`` is the source's variance law, ADU).  68 bytes.
 RAW = np.dtype([
     ("I", "<f4"), ("sigma", "<f4"), ("background", "<f4"), ("peak", "<f4"),
     ("fs", "<f4"), ("ss", "<f4"), ("observed", "<i2", (3,)), ("panel_id", "<i2"),
     ("n_pix", "<f4"), ("bg_model", "<f4"), ("bg_model_var", "<f4"),
+    ("bg_var_coef", "<f4"), ("bg_mse_px", "<f4"), ("n_bg_px", "<f4"), ("n_bg_all_px", "<f4"),
     ("err_a", "<f4"), ("err_b", "<f4"),
 ])
 HKL_BYTES = 6
@@ -270,10 +271,14 @@ class StoreBuilder:
         self._img = _Tables()
         self.filenames: list[str] = []
         self.events: list[str] = []
+        self.source_files: list[str] = []
         self._has_names = True
         self.geometry = None
         self._specs = []
         self.has_sigma: bool | None = None
+        self.has_bg_var_coef: bool = False
+        self.has_bg_mse: bool = False
+        self._shadow_mask = None
         #: where the integer steps run
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.clock = _Clock()
@@ -361,12 +366,23 @@ class StoreBuilder:
             tail = raw[:, 6:8].view(torch.int16)
             tail[:, :3] = observed
             tail[:, 3] = core.panel_id
-            n_pix = core.levels["obs"].get("n_pixels")
+            obs_lvl = core.levels["obs"]
+            n_pix = obs_lvl.get("n_pixels")
+            if n_pix is None:
+                n_pix = obs_lvl.get("n_peak_px")
             raw[:, 8] = 0.0 if n_pix is None else n_pix.float()
-            for j, f in enumerate(("background_model", "background_model_var",
-                                   "err_a", "err_b"), start=9):
-                v = core.levels["obs"].get(f)
+            for j, f in enumerate(
+                ("background_model", "background_model_var",
+                 "bg_var_coef", "bg_mse_px", "n_bg_px", "n_bg_all_px",
+                 "err_a", "err_b"),
+                start=9,
+            ):
+                v = obs_lvl.get(f)
                 raw[:, j] = float("nan") if v is None else v.float()
+            if "bg_var_coef" in obs_lvl:
+                self.has_bg_var_coef = True
+            if {"bg_mse_px", "n_bg_px", "n_bg_all_px"} <= set(obs_lvl.keys()):
+                self.has_bg_mse = True
             self.clock.lap("extract")
             self._out_hkl.write(memoryview(hkl.numpy()).cast("B"))
             self._out_raw.write(memoryview(raw.numpy()).cast("B"))
@@ -400,6 +416,11 @@ class StoreBuilder:
             self._has_names &= bool(meta.get("filename")) and bool(meta.get("event"))
             self.filenames += list(meta.get("filename") or [""] * core.n_images)
             self.events += list(meta.get("event") or [""] * core.n_images)
+            src_list = meta.get("source_file")
+            if src_list and len(src_list) == core.n_images:
+                self.source_files += [Path(str(s)).name for s in src_list]
+            else:
+                self.source_files += [path.name] * core.n_images
             self.clock.lap("count")
         if first:
             raise ValueError(f"{path}: no observations")
@@ -569,6 +590,11 @@ class StoreBuilder:
         h = to_valid[torch.searchsorted(keys, hkl_key(hkl.to(dev)))]
         _, valid = _validity(_field(raw, "I").to(dev), _field(raw, "background").to(dev),
                              _field(raw, "sigma").to(dev) if self.has_sigma else None)
+        if self._shadow_mask is not None and not self._shadow_mask.is_empty:
+            keep_s = self._shadow_mask.keep(
+                raw["panel_id"], raw["fs"], raw["ss"]
+            ).to(dev)
+            valid = valid & keep_s
         rows = torch.nonzero((h >= 0) & valid, as_tuple=True)[0]
         local = self._local(sel).to(dev)[rows]
         h = h[rows]
@@ -591,6 +617,8 @@ class StoreBuilder:
             h = inp.in_range[torch.searchsorted(inp.refl.keys, hkl_key(hkl))]
             _, valid = _validity(_field(raw, "I"), _field(raw, "background"),
                                  _field(raw, "sigma") if self.has_sigma else None)
+            if self._shadow_mask is not None and not self._shadow_mask.is_empty:
+                valid = valid & self._shadow_mask.keep(raw["panel_id"], raw["fs"], raw["ss"])
             rows = torch.nonzero(h & valid, as_tuple=True)[0]
             rc = sel[self._local(sel)[rows]]
             off, _ = ewald_rows(torch.from_numpy(raw["observed"])[rows].float(),
@@ -611,7 +639,9 @@ class StoreBuilder:
         ``meta`` (a dict, or a callable returning one once the gain is resolved)
         is recorded in the store's ``meta.json``.
         """
-        from torchsx.measurement import combine_measurements, validate_measurement
+        from torchsx.measurement import (
+            combine_measurements, parse_gain, per_reflection_counts, validate_measurement,
+        )
         from torchsx.merging.observations import (
             _crystal_feature_table, centric_flags, ewald_k0, ewald_rows, fw_shell_ids,
             resolve_gain, unit_rows,
@@ -624,8 +654,10 @@ class StoreBuilder:
         if out.exists():
             raise FileExistsError(f"{out} exists")
         spec = combine_measurements(self._specs)
+        per_refl = per_reflection_counts(spec)
         if resolved_measurement is not None:
-            validate_measurement(spec, explicit_rings=dict(resolved_measurement.provenance)["radii"] != "source")
+            r_prov = dict(resolved_measurement.provenance).get("radii")
+            validate_measurement(spec, explicit_rings=r_prov not in ("source", "per_reflection"))
 
         # ── reflections: per-input counts within the cut, joined ──
         keys, counts = [], []
@@ -651,14 +683,138 @@ class StoreBuilder:
 
         sk = self.skeleton()
         n_crystals = len(self.logical)
-        k0 = ewald_k0(sk.beam_energy)
-        gain = resolve_gain(sk, spec, resolved_measurement, config, noise,
-                            lambda: self._calibration_sample(k0, config.per_image_k0))
-        self.clock.report("gain")
-
         unique_hkl = key_hkl(keys)
         median_cell = sk.cell.median(dim=0).values
         d_all = get_d_spacing(unique_hkl.float(), median_cell)
+
+        # ── detector shadow / dead-patch precleaning (scale-invariant) ──
+        from torchsx.merging.hkl.detector_mask import (
+            DetectorShadowAccumulator,
+            resolve_detector_shadow_filter,
+            shell_edges_from_hkl,
+        )
+
+        self._shadow_mask = None
+        if resolve_detector_shadow_filter(config.detector_shadow_filter, spec):
+            edges = shell_edges_from_hkl(d_all, kept_count)
+            acc = DetectorShadowAccumulator(edges)
+            # Map each input's key directly to its position in `keys` (or -1 if outside cut/unseen).
+            inp_to_key = []
+            for inp in self.inputs:
+                at = torch.searchsorted(keys, inp.refl.keys).clamp(max=len(keys) - 1)
+                found = (keys[at] == inp.refl.keys) & inp.in_range
+                inp_to_key.append(torch.where(found, at, torch.full_like(at, -1)))
+            for _, sel, inp, hkl, raw in self._logical_blocks():
+                k_map = inp_to_key[self.inputs.index(inp)]
+                ki = k_map[torch.searchsorted(inp.refl.keys, hkl_key(hkl))]
+                _, valid_obs = _validity(_field(raw, "I"), _field(raw, "background"),
+                                         _field(raw, "sigma") if self.has_sigma else None)
+                m = (ki >= 0) & valid_obs
+                if m.any():
+                    rows_m = torch.nonzero(m, as_tuple=True)[0]
+                    rows_np = rows_m.numpy()
+                    acc.add(
+                        raw["I"][rows_np],
+                        d_all[ki[rows_m]],
+                        raw["panel_id"][rows_np],
+                        raw["fs"][rows_np],
+                        raw["ss"][rows_np],
+                    )
+                self.clock.lap("shadow scan")
+            shadow_mask = acc.finalize()
+            if not shadow_mask.is_empty:
+                self._shadow_mask = shadow_mask
+                print(f"  {shadow_mask.summary()}", flush=True)
+                drop_kept = torch.zeros_like(kept_count)
+                drop_pos = torch.zeros_like(pos)
+                for _, sel, inp, hkl, raw in self._logical_blocks():
+                    k_map = inp_to_key[self.inputs.index(inp)]
+                    ki = k_map[torch.searchsorted(inp.refl.keys, hkl_key(hkl))]
+                    I_raw = _field(raw, "I")
+                    _, valid_obs = _validity(I_raw, _field(raw, "background"),
+                                             _field(raw, "sigma") if self.has_sigma else None)
+                    keep_s = shadow_mask.keep(raw["panel_id"], raw["fs"], raw["ss"])
+                    dropped = (ki >= 0) & valid_obs & (~keep_s)
+                    if dropped.any():
+                        ki_d = ki[dropped]
+                        drop_kept += torch.bincount(ki_d, minlength=len(keys))
+                        drop_pos += torch.bincount(ki_d[I_raw[dropped] > 0], minlength=len(keys))
+                    self.clock.lap("shadow recount")
+                kept_count = kept_count - drop_kept
+                pos = pos - drop_pos
+                surv = kept_count > 0
+                if not bool(surv.any()):
+                    raise ValueError("No valid observations remain after detector shadow filtering")
+                keys, kept_count, pos = keys[surv], kept_count[surv], pos[surv]
+                unique_hkl, d_all = unique_hkl[surv], d_all[surv]
+            self.clock.report("shadow filter")
+
+        k0 = ewald_k0(sk.beam_energy)
+        gain_cfg = parse_gain(resolved_measurement.gain if resolved_measurement else config.gain)
+        bg_gain_table = None
+        src_names: list[str] = []
+        img_to_src: np.ndarray | None = None
+        if per_refl:
+            src_names = sorted(set(self.source_files)) or ["*"]
+            src_lookup = {n: i for i, n in enumerate(src_names)}
+            img_to_src = np.array([src_lookup[n] for n in self.source_files], dtype=np.int64)
+        ckpt_table = getattr(resolved_measurement, "gain_table", None)
+        if per_refl and ckpt_table is not None and not isinstance(gain_cfg, (int, float)):
+            bg_gain_table = ckpt_table
+            q = (bg_gain_table.get("summary") or {}).get("g_eff_quantiles") or [1.0, 1.0, 1.0]
+            gain = float(q[1])
+            noise.gain = gain
+            noise.gain_selection = dict(
+                mode="checkpoint", selected="background_gain",
+                reason="checkpoint_gain_table", selected_gain=gain,
+                gain_table=bg_gain_table,
+            )
+            print(f"  gain per observation, ADU/eff-photon [checkpoint table; p10/p50/p90 "
+                  f"{q[0]:.2f}/{q[1]:.2f}/{q[2]:.2f}]", flush=True)
+        elif per_refl and gain_cfg in ("auto", "calibrate") and self.has_bg_mse:
+            from torchsx.merging.hkl.background_gain import fit_background_gain_table
+            bg_parts = []
+            for _, sel, inp, hkl, raw in self._logical_blocks():
+                h_in = inp.in_range[torch.searchsorted(inp.refl.keys, hkl_key(hkl))]
+                _, v_obs = _validity(_field(raw, "I"), _field(raw, "background"),
+                                     _field(raw, "sigma") if self.has_sigma else None)
+                if self._shadow_mask is not None and not self._shadow_mask.is_empty:
+                    v_obs = v_obs & self._shadow_mask.keep(raw["panel_id"], raw["fs"], raw["ss"])
+                rr = torch.nonzero(h_in & v_obs, as_tuple=True)[0].numpy()
+                if rr.size:
+                    rc = sel[self._local(sel)[rr]].numpy()
+                    fi = img_to_src[self.crystal["image_id"][rc].numpy()]
+                    bg_parts.append((
+                        raw["background"][rr], raw["bg_mse_px"][rr],
+                        raw["n_bg_px"][rr], raw["n_bg_all_px"][rr],
+                        fi, raw["panel_id"][rr],
+                    ))
+            if not bg_parts:
+                raise ValueError("Background gain calibration unavailable: no valid observations")
+            bg_gain_table = fit_background_gain_table(
+                np.concatenate([x[0] for x in bg_parts]),
+                np.concatenate([x[1] for x in bg_parts]),
+                np.concatenate([x[2] for x in bg_parts]),
+                np.concatenate([x[3] for x in bg_parts]),
+                src_names,
+                np.concatenate([x[4] for x in bg_parts]),
+                np.concatenate([x[5] for x in bg_parts]),
+            )
+            q = bg_gain_table["summary"]["g_eff_quantiles"]
+            gain = float(q[1])
+            noise.gain = gain
+            noise.gain_selection = dict(
+                mode=gain_cfg, selected="background_gain",
+                reason="per_reflection_background_curve", selected_gain=gain,
+                gain_table=bg_gain_table,
+            )
+            print(f"  gain per observation, ADU/eff-photon [{gain_cfg}: background_gain; "
+                  f"p10/p50/p90 {q[0]:.2f}/{q[1]:.2f}/{q[2]:.2f}]", flush=True)
+        else:
+            gain = resolve_gain(sk, spec, resolved_measurement, config, noise,
+                                lambda: self._calibration_sample(k0, config.per_image_k0))
+        self.clock.report("gain")
+
         valid = pos >= config.min_obs
         n_valid = int(valid.sum())
         if n_valid == 0:
@@ -684,31 +840,45 @@ class StoreBuilder:
         n_panels = 0
         var_sum = model_sum = 0.0
         n_obs_noise = 0
+        bvc_sum = 0.0
+        bvc_cnt = 0
         for a, sel, inp, hkl, raw in self._logical_blocks():
             rows, local, h = self._prepared_rows(inp, sel, hkl, raw, n_valid)
             self.clock.lap("select + order")
             rc = sel[local]
+            panel = _field(raw, "panel_id")[rows]
 
-            I_obs = _field(raw, "I")[rows] / gain
+            if bg_gain_table is not None:
+                from torchsx.merging.hkl.background_gain import MIN_LEVEL, effective_gain
+                rows_np = rows.numpy()
+                c_raw = raw["background"][rows_np].astype(np.float64)
+                fi = img_to_src[self.crystal["image_id"][rc].numpy()]
+                g_obs = torch.from_numpy(effective_gain(
+                    bg_gain_table, src_names, fi, raw["panel_id"][rows_np],
+                    np.where(c_raw > MIN_LEVEL, c_raw, MIN_LEVEL),
+                )).float()
+            else:
+                g_obs = gain
+
+            I_obs = _field(raw, "I")[rows] / g_obs
             n_pix = torch.full((len(rows),), float(noise.n_peak))
-            if self.disk_size == "recorded":
+            if self.disk_size == "recorded" or per_refl:
                 recorded = _field(raw, "n_pix")[rows]
                 n_pix = torch.where(recorded > 0, recorded, n_pix)
-            bg = _field(raw, "background")[rows] / gain * n_pix
+            bg = _field(raw, "background")[rows] / g_obs * n_pix
             if self.background == "model":
                 # keep the measured count I + bg; move only its background estimate
                 model_adu = _field(raw, "bg_model")[rows]
-                model = model_adu / gain
+                model = model_adu / g_obs
                 use = torch.isfinite(model)
                 I_obs = torch.where(use, I_obs + bg - model, I_obs)
                 bg = torch.where(use, model, bg)
                 var_sum += float(_field(raw, "bg_model_var")[rows][use].double().sum())
                 model_sum += float(model_adu[use].double().sum())
             if self.has_sigma:
-                sigma = _field(raw, "sigma")[rows] / gain
+                sigma = _field(raw, "sigma")[rows] / g_obs
             else:
                 sigma = ((I_obs + bg).clamp(min=0) + bg.clamp(min=0) + 1.0).sqrt()
-            panel = _field(raw, "panel_id")[rows]
             off, q = ewald_rows(torch.from_numpy(raw["observed"])[rows].float(),
                                 self.crystal["astar"][rc], self.crystal["bstar"][rc],
                                 self.crystal["cstar"][rc],
@@ -723,11 +893,19 @@ class StoreBuilder:
             rec[:, 9] = off
             rec[:, 10:13] = unit_rows(q)
             rec[:, 13] = n_pix
+            if self.has_bg_var_coef:
+                bvc = _field(raw, "bg_var_coef")[rows]
+                rec[:, 14] = bvc
+                fin = torch.isfinite(bvc)
+                bvc_sum += float(bvc[fin].double().sum())
+                bvc_cnt += int(fin.sum())
+            else:
+                rec[:, 14] = 0.0
             # the source's variance law in photons: A / g^2, B / g (0 where none)
-            for j, (f, unit) in enumerate((("err_a", gain**2), ("err_b", gain)), start=14):
+            for j, (f, unit) in enumerate((("err_a", g_obs**2), ("err_b", g_obs)), start=15):
                 v = _field(raw, f)[rows] / unit
                 rec[:, j] = torch.where(torch.isfinite(v), v, torch.zeros_like(v))
-            n_obs_noise += int(((rec[:, 14] > 0) & (rec[:, 15] > 0)).sum())
+            n_obs_noise += int(((rec[:, 15] > 0) & (rec[:, 16] > 0)).sum())
             self.clock.lap("records")
             writer.write(rec.numpy().view(RECORD).reshape(-1))
             self.clock.lap("write store")
@@ -743,6 +921,8 @@ class StoreBuilder:
             raise RuntimeError(f"wrote {writer.n_obs} observations, counted {n_obs_total}")
         if model_sum > 0:
             self.bg_var_factor = var_sum / (gain * model_sum)  # Var[bg]/bg in photons
+        elif bvc_cnt > 0:
+            self.bg_var_factor = bvc_sum / bvc_cnt
         self.n_obs_noise = n_obs_noise
 
         offsets = torch.zeros(n_crystals + 1, dtype=torch.int64)
@@ -775,6 +955,7 @@ class StoreBuilder:
         meta = meta() if callable(meta) else meta
         writer.finish(tables, dict(meta or {}, n_crystals=n_crystals, n_valid=n_valid,
                                    n_panels=n_panels, has_sigma=bool(self.has_sigma),
+                                   has_bg_var_coef=bool(self.has_bg_var_coef),
                                    gain=gain, spacegroup=self.spacegroup))
         self.clock.lap("finish")
         self.clock.report("prepare")

@@ -18,7 +18,8 @@ from torchsx.merging.hkl import PoissonNoiseModel, compute_hkl_index
 # Prepared caches must have passed this policy, even when settings are trusted.
 # 2: the per-HKL initial parameters (mu/alpha/beta) and the Miller adjacency are
 # no longer prepared -- the predicted scatter never read them.
-OBSERVATION_FILTER_VERSION = 2
+# 3: localised detector shadow / dead-patch precleaning filter.
+OBSERVATION_FILTER_VERSION = 3
 
 
 # ── Per-observation metadata ───────────────────────────────────────────
@@ -71,6 +72,7 @@ class ObsInfo:
     beam_energy: Tensor | None = None    # (n,) per-image photon energy (eV)
     crystal_res: Tensor | None = None    # (n,) per-crystal diffraction limit
     n_pix: Tensor | None = None          # (n,) pixels summed in the disk (recorded, else nominal)
+    bg_var_coef: Tensor | None = None    # (n,) per-obs c = n_fg / n_bg (DIALS per-reflection counts)
     #: ``(n, 2)`` the source's variance law of ``I_obs``, ``Var = A + B S`` in
     #: photons (rows of 0: none recorded); on-disk stores only
     obs_noise: Tensor | None = None
@@ -106,6 +108,7 @@ class ObsInfo:
             sigma=None if self.sigma is None else self.sigma[s:e],
             crystal_res=None if self.crystal_res is None else self.crystal_res[s:e],
             n_pix=None if self.n_pix is None else self.n_pix[s:e],
+            bg_var_coef=None if self.bg_var_coef is None else self.bg_var_coef[s:e],
             obs_noise=None if self.obs_noise is None else self.obs_noise[s:e],
             beam_energy=None if self.beam_energy is None else self.beam_energy[s:e],
             q_dir=None if self.q_dir is None else self.q_dir[s:e],
@@ -147,6 +150,7 @@ class ObsInfo:
             beam_energy=_g(self.beam_energy),
             crystal_res=_g(self.crystal_res),
             n_pix=_g(self.n_pix),
+            bg_var_coef=_g(self.bg_var_coef),
             obs_noise=_g(self.obs_noise),
             crystal_feat=self.crystal_feat,
             obs_id=self.obs_id[idx],
@@ -175,6 +179,7 @@ class ObsInfo:
             beam_energy=_m(self.beam_energy),
             crystal_res=_m(self.crystal_res),
             n_pix=_m(self.n_pix),
+            bg_var_coef=_m(self.bg_var_coef),
             obs_noise=_m(self.obs_noise),
             crystal_feat=_m(self.crystal_feat),
             obs_id=_m(self.obs_id),
@@ -570,17 +575,22 @@ def prepare_observations(
 ) -> PreparedObs:
     """Stream → PreparedObs (CPU).  Call ``.to(device)`` afterwards."""
     from torchref.base.reciprocal.hkl import get_d_spacing
-    from torchsx.measurement import resolve_measurement, validate_measurement
+    from torchsx.measurement import (
+        parse_gain, per_reflection_counts, resolve_measurement, validate_measurement,
+    )
 
     spec = stream.measurement
+    per_refl = per_reflection_counts(spec)
     if resolved_measurement is not None:
-        validate_measurement(spec, explicit_rings=dict(resolved_measurement.provenance)["radii"] != "source")
+        r_prov = dict(resolved_measurement.provenance).get("radii")
+        validate_measurement(spec, explicit_rings=r_prov not in ("source", "per_reflection"))
     if resolved_measurement is None and spec is not None:
-        radii = (None if poisson_noise is None else
+        radii = (None if (poisson_noise is None or per_refl) else
                  (poisson_noise.r_peak, poisson_noise.r_gap, poisson_noise.r_bg))
         resolved_measurement = resolve_measurement(spec, radii=radii, gain=config.gain)
     if poisson_noise is None:
-        radii = resolved_measurement.radii if resolved_measurement else (7.0, 9.0, 11.0)
+        radii = (resolved_measurement.radii if resolved_measurement and resolved_measurement.radii is not None
+                 else (7.0, 9.0, 11.0))
         poisson_noise = PoissonNoiseModel(r_peak=radii[0], r_gap=radii[1], r_bg=radii[2])
 
     core = stream._core
@@ -610,6 +620,34 @@ def prepare_observations(
         # Subset all observation columns together, retaining parent IDs/tables
         # so split labels and timepoints keep their alignment.
         core = core.select_cascade({"obs": valid})
+
+    from torchsx.merging.hkl.detector_mask import (
+        detect_detector_shadows,
+        resolve_detector_shadow_filter,
+        shell_edges_from_hkl,
+    )
+
+    if (resolve_detector_shadow_filter(config.detector_shadow_filter, spec)
+            and core.fs is not None and core.ss is not None):
+        hkl_pre = compute_hkl_index(core.hkl)
+        median_cell_pre = core.cell.median(dim=0).values
+        d_pre_hkl = get_d_spacing(hkl_pre.unique_hkl.float(), median_cell_pre)
+        counts_pre = torch.bincount(hkl_pre.hkl_id, minlength=hkl_pre.n_unique)
+        edges = shell_edges_from_hkl(d_pre_hkl, counts_pre)
+        shadow_mask = detect_detector_shadows(
+            core.I,
+            d_pre_hkl[hkl_pre.hkl_id],
+            getattr(core, "panel_id", None),
+            core.fs,
+            core.ss,
+            shell_edges=edges,
+        )
+        if not shadow_mask.is_empty:
+            print(f"  {shadow_mask.summary()}", flush=True)
+            keep_shadow = shadow_mask.keep(getattr(core, "panel_id", None), core.fs, core.ss)
+            if not keep_shadow.any():
+                raise ValueError("No valid observations remain after detector shadow filtering")
+            core = core.select_cascade({"obs": keep_shadow})
     core_I = core.I
     core_background = core.background
 
@@ -636,17 +674,49 @@ def prepare_observations(
     _lap("ewald offset")
 
     # ── Detector gain (ADU / photon) ──
-    gain = resolve_gain(core, spec, resolved_measurement, config, poisson_noise,
-                        lambda: (core_I, core_background, ewald_offset_core))
+    obs_cols = core.levels["obs"] if hasattr(core, "levels") else {}
+    gain_cfg = parse_gain(resolved_measurement.gain if resolved_measurement else config.gain)
+    has_bg_mse = {"bg_mse_px", "n_bg_px", "n_bg_all_px"} <= set(obs_cols.keys())
+    gain_table = getattr(resolved_measurement, "gain_table", None)
+    if per_refl and gain_table is not None and not isinstance(gain_cfg, (int, float)):
+        from torchsx.merging.hkl.background_gain import apply_background_gain
+        gain = apply_background_gain(gain_table, core)
+        q = torch.quantile(gain, torch.tensor([0.1, 0.5, 0.9])).tolist()
+        poisson_noise.gain = float(q[1])
+        poisson_noise.gain_selection = dict(
+            mode="checkpoint", selected="background_gain",
+            reason="checkpoint_gain_table", selected_gain=float(q[1]),
+            gain_table=gain_table,
+        )
+        print(f"  gain per observation, ADU/eff-photon [checkpoint table; p10/p50/p90 "
+              f"{q[0]:.2f}/{q[1]:.2f}/{q[2]:.2f}]", flush=True)
+    elif per_refl and gain_cfg in ("auto", "calibrate") and has_bg_mse:
+        from torchsx.merging.hkl.background_gain import calibrate_background_gain
+        gain, gain_table = calibrate_background_gain(core)
+        q = gain_table["summary"]["g_eff_quantiles"]
+        med_g = float(q[1]) if len(q) >= 2 else float(gain.median().item())
+        poisson_noise.gain = med_g
+        poisson_noise.gain_selection = dict(
+            mode=gain_cfg, selected="background_gain",
+            reason="per_reflection_background_curve", selected_gain=med_g,
+            gain_table=gain_table,
+        )
+        print(f"  gain per observation, ADU/eff-photon [{gain_cfg}: background_gain; "
+              f"p10/p50/p90 {q[0]:.2f}/{q[1]:.2f}/{q[2]:.2f}]", flush=True)
+    else:
+        gain = resolve_gain(core, spec, resolved_measurement, config, poisson_noise,
+                            lambda: (core_I, core_background, ewald_offset_core))
 
     # ADU → photon counts for the Poisson likelihood.
     core_I = core_I / gain
     core_background = core_background / gain
-    obs_cols = core.levels["obs"] if hasattr(core, "levels") else {}
     n_pix_core = torch.full_like(core_I, float(poisson_noise.n_peak))
     recorded = obs_cols.get("n_pixels")
-    if config.disk_size == "recorded" and recorded is not None:
+    if recorded is None:
+        recorded = obs_cols.get("n_peak_px")
+    if (config.disk_size == "recorded" or per_refl) and recorded is not None:
         n_pix_core = torch.where(recorded > 0, recorded.float(), n_pix_core)
+    bg_var_coef_core = obs_cols.get("bg_var_coef") if per_refl else None
     bg_core = core_background * n_pix_core
     model = obs_cols.get("background_model")
     if config.background == "model" and model is not None:
@@ -692,6 +762,8 @@ def prepare_observations(
 
     bg = bg_core[keep_all][sort_all]
     n_pix = n_pix_core[keep_all][sort_all]
+    bg_var_coef = (bg_var_coef_core[keep_all][sort_all].float()
+                   if bg_var_coef_core is not None else None)
     _lap("gather I/bg")
 
     hkl_valid = unique_hkl[valid_indices]
@@ -746,6 +818,7 @@ def prepare_observations(
             else None
         ),
         n_pix=n_pix,
+        bg_var_coef=bg_var_coef,
         crystal_feat=_crystal_feature_table(core, n_crystals),
         obs_id=torch.arange(n_obs_total, dtype=torch.long),
         delay_bin_idx=delay_bin_idx,

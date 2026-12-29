@@ -220,7 +220,7 @@ def _split_grid_setup(n, K, seed):
     log_pi, offset, la_lo, la_hi, _ = _params(n, K, seed=seed)
     la_lo = la[:, None] + 0.3 * torch.randn(n, K, generator=torch.Generator().manual_seed(seed + 1))
     la_hi = la_lo - 0.4 * torch.rand(n, K, generator=torch.Generator().manual_seed(seed + 2))
-    obj = MarginalNLL(SplitLogGrid(96), Poisson(bg_var_factor=0.2), miss_frac=0.03)
+    obj = MarginalNLL(SplitLogGrid(96), Poisson(bg_var_factor=0.2))
     return obj, n_ph, bg, lb, (log_pi, offset, la_lo, la_hi)
 
 
@@ -249,7 +249,7 @@ def test_objective_mixture_marginal_reduces_and_combines():
             sk = PredictedGenGaussScatter(); sk.set_prediction(ids, la_lo[:, k], lb, la_hi[:, k])
             lp_k = obj._marginal(sk, None, log_mean + offset[:, k], n_ph, bg, meta, (0, n))
             parts.append(log_pi[:, k] + lp_k)
-        ref = obj._mix_miss(torch.logsumexp(torch.stack(parts), dim=0), n_ph, bg)
+        ref = torch.logsumexp(torch.stack(parts), dim=0)
         torch.testing.assert_close(got, ref, atol=1e-5, rtol=1e-6)
         assert torch.isfinite(got).all()
         # chunked evaluation agrees
@@ -295,7 +295,7 @@ def test_mixture_trainer_step_runs_and_trains_the_mixture_head(tmp_path):
     torch.manual_seed(0)
     prep, params, *_ = _synthetic(n_hkl=30, n_xtal=24, per=16)
     scale = AmortizedScale.from_prep(prep, d_model=16, n_components=3)
-    obj = MarginalNLL(SplitLogGrid(n_points=64), Poisson(bg_var_factor=0.1), miss_frac=0.03)
+    obj = MarginalNLL(SplitLogGrid(n_points=64), Poisson(bg_var_factor=0.1))
     cfg = TrainConfig(max_obs_per_batch=6000, lr=1e-2, log_every=10 ** 9,
                       heldout_frac=0.0, posterior_k_coarse=9, posterior_m_fine=33,
                       device="cpu", outdir=str(tmp_path))

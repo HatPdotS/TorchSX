@@ -53,9 +53,9 @@ def add_data_args(p: argparse.ArgumentParser) -> None:
     A merge reads the recipe off its checkpoint; the flags then act as overrides.
     """
     p.add_argument("stream", type=Path, nargs="*",
-                   help=".stream, .sfx or probixi .duckdb input; several form one "
-                        "dataset.  Omit when every input is given as --split "
-                        "NAME=PATH.")
+                   help=".stream, .sfx, probixi .duckdb, or DIALS .expt/.refl input; "
+                        "several form one dataset.  Omit when every input is given as "
+                        "--split NAME=PATH.")
     p.add_argument("--split", action="append", default=[], metavar="NAME=PATH",
                    help="a stream of the dataset NAME; repeatable.  Streams given "
                         "the same name form one dataset, and PATH may be a glob "
@@ -99,6 +99,11 @@ def add_data_args(p: argparse.ArgumentParser) -> None:
                    help="keep Friedel mates apart and write (+)/(-) columns. "
                         "Default: the checkpoint recipe, then mates merged "
                         "into a single reflection.")
+    p.add_argument("--detector-shadow-filter", action=argparse.BooleanOptionalAction,
+                   default=None,
+                   help="remove observations in shadowed/dead detector tiles during "
+                        "preparation. Default: checkpoint recipe, else enabled for "
+                        "CrystFEL streams and off for other sources (e.g. probixi).")
 
 
 from torchsx.measurement import (parse_gain, parse_radii, GAIN_POLICY_VERSION,
@@ -294,14 +299,31 @@ def load_prep(args, *, recipe_defaults: dict | None = None, verbose: bool = True
 
     sources = [path for _, path in splits]
     try:
+        from torchsx.measurement import per_reflection_counts
+        from torchsx.merging.hkl.detector_mask import resolve_detector_shadow_filter
+
         specs = [inspect_source(path) for path in sources]
         measurement = combine_measurements(specs)
-        # a probixi database switches on what it records; a checkpoint keeps its recipe
-        auto = bool(measurement is not None and measurement.producer == "probixi" and not d)
-        disk_size = d.get("disk_size") or ("recorded" if auto else "nominal")
-        background = d.get("background") or ("model" if auto else "annulus")
-        per_frame = auto and dict(measurement.provenance).get("photon_energy") == "per-frame"
+        if spacegroup is None and measurement is not None:
+            sg_src = dict(measurement.provenance).get("spacegroup")
+            if sg_src:
+                spacegroup = sg_src
+                signature["spacegroup"] = spacegroup
+        # probixi and DIALS switch on what they record; a checkpoint keeps its recipe
+        auto_probixi = bool(measurement is not None and measurement.producer == "probixi" and not d)
+        auto_dials = bool(per_reflection_counts(measurement) and not d)
+        disk_size = d.get("disk_size") or ("recorded" if (auto_probixi or auto_dials) else "nominal")
+        background = d.get("background") or ("model" if auto_probixi else "annulus")
+        per_frame = ((auto_probixi or auto_dials)
+                     and dict(measurement.provenance).get("photon_energy") == "per-frame")
         per_image_k0 = bool(d.get("per_image_k0") if d else per_frame)
+        explicit_shadow = getattr(args, "detector_shadow_filter", None)
+        if explicit_shadow is not None:
+            detector_shadow_filter = bool(explicit_shadow)
+        elif "detector_shadow_filter" in d:
+            detector_shadow_filter = bool(d["detector_shadow_filter"])
+        else:
+            detector_shadow_filter = resolve_detector_shadow_filter("auto", measurement)
         resolved = resolve_measurement(measurement, radii=args.int_radius,
                                        gain=args.gain, defaults=d)
         explicit_rings = args.int_radius is not None or d.get("radii") is not None
@@ -312,8 +334,10 @@ def load_prep(args, *, recipe_defaults: dict | None = None, verbose: bool = True
             signature["gain_policy_version"] = GAIN_POLICY_VERSION
         if gain == "auto":
             signature["gain_tolerance"] = DEFAULT_GAIN_TOLERANCE
-        signature.update(radii=list(radii), gain=gain, disk_size=disk_size, background=background,
+        signature.update(radii=None if radii is None else list(radii), gain=gain,
+                         disk_size=disk_size, background=background,
                          per_image_k0=per_image_k0,
+                         detector_shadow_filter=detector_shadow_filter,
                          measurement={"source": measurement.to_dict() if measurement else None,
                                       "resolved": resolved.to_dict()},
                          source_files=[_stamp(path) for _, path in splits])
@@ -383,8 +407,11 @@ def load_prep(args, *, recipe_defaults: dict | None = None, verbose: bool = True
                       f"{inp.n_obs:,} obs (d >= {d_min} A)", flush=True)
         builder.set_layout()
 
-        noise = PoissonNoiseModel(r_peak=radii[0], r_gap=radii[1], r_bg=radii[2],
-                                  gain=(gain if isinstance(gain, float) else 1.0))
+        if radii is not None:
+            noise = PoissonNoiseModel(r_peak=radii[0], r_gap=radii[1], r_bg=radii[2],
+                                      gain=(gain if isinstance(gain, float) else 1.0))
+        else:
+            noise = PoissonNoiseModel(gain=(gain if isinstance(gain, float) else 1.0))
         recipe, meta_out = {}, {}
 
         def store_meta():
@@ -393,7 +420,8 @@ def load_prep(args, *, recipe_defaults: dict | None = None, verbose: bool = True
                    else noise.n_peak / noise.n_bg)
             recipe.update(_recipe(args, d, splits, d_min, builder.spacegroup or spacegroup,
                                   merge_friedel, gain, radii, noise, resolved, measurement,
-                                  disk_size, background, per_image_k0))
+                                  disk_size, background, per_image_k0,
+                                  detector_shadow_filter=detector_shadow_filter))
             # observations whose source recorded its variance law (--detector-noise probixi)
             recipe["obs_noise_rows"] = int(builder.n_obs_noise)
             meta_out.update({"signature": signature, "recipe": recipe, "bg_var_factor": bvf})
@@ -401,7 +429,8 @@ def load_prep(args, *, recipe_defaults: dict | None = None, verbose: bool = True
 
         prep = builder.finish(
             cache, config=MergeConfig(gain=gain, disk_size=disk_size, background=background,
-                                      per_image_k0=per_image_k0),
+                                      per_image_k0=per_image_k0,
+                                      detector_shadow_filter=detector_shadow_filter),
             noise=noise, resolved_measurement=resolved, meta=store_meta)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
@@ -419,24 +448,35 @@ def load_prep(args, *, recipe_defaults: dict | None = None, verbose: bool = True
 
 def _recipe(args, d, splits, d_min, spacegroup, merge_friedel, gain, radii, noise,
             resolved, measurement, disk_size="nominal", background="annulus",
-            per_image_k0=False) -> dict:
+            per_image_k0=False, *, detector_shadow_filter=False) -> dict:
     """What the prepared data was made with, for the checkpoint and the merge."""
+    from torchsx.measurement import per_reflection_counts
+    per_refl = per_reflection_counts(measurement)
+    gain_sel = dict(noise.gain_selection or {})
+    gain_table = gain_sel.pop("gain_table", None)
+    meas_rec = {**resolved.to_dict(), "gain_adu_per_photon": noise.gain,
+                "n_peak": None if per_refl else noise.n_peak,
+                "n_bg": None if per_refl else noise.n_bg,
+                "gain_selection": gain_sel,
+                "pixel_count_definition": ("per_reflection" if per_refl
+                                           else "recorded_per_observation"
+                                           if disk_size == "recorded"
+                                           else "nominal_integer_ring_mask"),
+                "source": measurement.to_dict() if measurement else None}
+    if gain_table is not None:
+        meas_rec["gain_table"] = gain_table
     recipe = {"d_min": float(d_min), "d_max": float(args.dmax),
               "spacegroup": spacegroup or "P 1",
-              "gain": gain, "radii": list(radii),
+              "gain": gain, "radii": None if radii is None else list(radii),
               "gain_tolerance": DEFAULT_GAIN_TOLERANCE,
               "inputs": [[name, str(path.resolve())] for name, path in splits],
-              "n_peak": noise.n_peak, "n_bg": noise.n_bg,
+              "n_peak": None if per_refl else noise.n_peak,
+              "n_bg": None if per_refl else noise.n_bg,
               "merge_friedel": merge_friedel,
               "disk_size": disk_size, "background": background,
               "per_image_k0": per_image_k0,
-              "measurement": {**resolved.to_dict(), "gain_adu_per_photon": noise.gain,
-                              "n_peak": noise.n_peak, "n_bg": noise.n_bg,
-                              "gain_selection": noise.gain_selection,
-                              "pixel_count_definition": ("recorded_per_observation"
-                                                         if disk_size == "recorded"
-                                                         else "nominal_integer_ring_mask"),
-                              "source": measurement.to_dict() if measurement else None}}
+              "detector_shadow_filter": bool(detector_shadow_filter),
+              "measurement": meas_rec}
     previous_selection = (d.get("measurement") or {}).get("gain_selection")
     if previous_selection and dict(resolved.provenance)["gain"] == "checkpoint":
         recipe["measurement"]["gain_selection"] = dict(previous_selection, reused_from_checkpoint=True)
@@ -766,7 +806,7 @@ def report_merge(res: dict, *, verbose: bool = True) -> None:
 #: these in a merge.
 DEFAULTS = dict(
     d_model=128, context_folds=5, ctx_layers=2, query_layers=1, n_heads=8, refine_geometry=True,
-    miss=0.03, outlier=0.0, inner_points=192,
+    inner_points=192,
     k_coarse=63, m_fine=257, n_sigma=24.0, max_halfwidth=12.0,
     wilson_degree=4, gauge_anchor="basis",
     # the sum-of-spots tether's terms (torchsx.merging.tether); with "gauge" the scale pins
@@ -897,6 +937,8 @@ def add_model_args(p: argparse.ArgumentParser) -> None:
                    help="report the sum-of-spots tether's terms over each state's merged observations "
                         "in merged.metrics.json; the fit holds all of a state's observations on the "
                         "device at once")
+    p.add_argument("--no-bg-mean-offset", action="store_true", default=False,
+                   help=argparse.SUPPRESS)
 
 
 def add_shared_args(p: argparse.ArgumentParser, *, out: str) -> None:
@@ -1077,8 +1119,9 @@ def bg_mean_offset_from_ckpt(ck: dict) -> float:
             f"checkpoint markers disagree: quadrature {qkind!r} vs likelihood "
             f"{lkind!r}; one says the background mean was corrected and the "
             "other does not")
-    stored = (ck.get("likelihood") or {}).get("bg_mean_offset")
-    if any(corrected) and stored is None:
+    lik_ck = ck.get("likelihood") or {}
+    stored = lik_ck.get("bg_mean_offset")
+    if any(corrected) and stored is None and not lik_ck.get("bg_mean_per_obs"):
         raise SystemExit("checkpoint marks a corrected background mean but records no bg_mean_offset")
     return float(stored or 0.0)
 
@@ -1161,7 +1204,8 @@ def build_stack(bundle: PrepBundle, args, *, ckpt: dict | None = None,
     kw.update(phase_classes=phase_classes)
     scale = AmortizedScale.from_prep(prep, **kw).to(dev)
 
-    bvf = (ck.get("likelihood") or {}).get("bg_var_factor", bundle.bg_var_factor)
+    lik_ck = ck.get("likelihood") or {}
+    bvf = lik_ck.get("bg_var_factor", bundle.bg_var_factor)
     noise_rec = ck.get("detector_noise") if ck else None
     # The source's own variance law (probixi err_a, err_b) describes the
     # model-subtracted count, and its A holds the background estimate's variance:
@@ -1183,9 +1227,24 @@ def build_stack(bundle: PrepBundle, args, *, ckpt: dict | None = None,
             print(f"  source variance law: {rows:,} of {bundle.prep.n_obs_total:,} observations",
                   flush=True)
         bvf = 0.0
-    # the +c mean correction applies to the annulus estimate only
-    bg_mean_offset = (bg_mean_offset_from_ckpt(ck) if ck
-                      else 0.0 if bundle.recipe.get("background") == "model" else float(bvf))
+    has_per_obs_bvc = bool(
+        getattr(prep.obs_info, "has_bg_var_coef", False)
+        or getattr(prep.obs_info, "bg_var_coef", None) is not None
+    )
+    bg_var_per_obs = not probixi_noise and bool(lik_ck.get("bg_var_per_obs", has_per_obs_bvc))
+    no_offset = bool(getattr(args, "no_bg_mean_offset", False))
+    if bg_var_per_obs:
+        bg_mean_per_obs = bool(
+            lik_ck.get("bg_mean_per_obs", False) if ck
+            else (bundle.recipe.get("background") != "model" and not no_offset)
+        )
+        bg_mean_offset = 0.0
+    else:
+        bg_mean_per_obs = False
+        # the +c mean correction applies to the annulus estimate only
+        bg_mean_offset = (bg_mean_offset_from_ckpt(ck) if ck
+                          else 0.0 if (bundle.recipe.get("background") == "model" or no_offset)
+                          else float(bvf))
     if bg_mean_offset and float(bvf) <= 0.0:
         raise SystemExit(
             f"Background mean offset {bg_mean_offset:g} requires a positive "
@@ -1195,29 +1254,11 @@ def build_stack(bundle: PrepBundle, args, *, ckpt: dict | None = None,
     if quad and quad.get("kind") not in (None, "SplitLogGrid", _BG_MEAN_QUAD_KIND):
         raise SystemExit(f"checkpoint was trained with {quad['kind']}; these CLIs "
                          "support SplitLogGrid checkpoints only")
-    if ck:
-        # the checkpoint's miss logit is restored below; None means off
-        miss = 0.5 if rec(scat, "miss_logit") is not None else 0.0
-    else:
-        miss = (getattr(args, "miss_frac", None) if getattr(args, "miss_frac", None) is not None
-                else DEFAULTS["miss"])
-    if ck:
-        outlier = 0.5 if rec(scat, "outlier_logit") is not None else 0.0
-    else:
-        outlier = (getattr(args, "outlier_frac", None) if getattr(args, "outlier_frac", None) is not None
-                   else DEFAULTS["outlier"])
     obj = MarginalNLL(SplitLogGrid(n_points=int(n_points)).to(dev),
                       Poisson(bg_var_factor=float(bvf),
-                              bg_mean_offset=bg_mean_offset),
-                      miss_frac=float(miss), outlier_frac=float(outlier)).to(dev)
-    if scat.get("miss_logit") is not None and obj.miss_logit is not None:
-        with torch.no_grad():
-            obj.miss_logit.fill_(float(scat["miss_logit"]))
-        miss = float(obj.miss_logit.detach().sigmoid())
-    if scat.get("outlier_logit") is not None and obj.outlier_logit is not None:
-        with torch.no_grad():
-            obj.outlier_logit.fill_(float(scat["outlier_logit"]))
-        outlier = float(obj.outlier_logit.detach().sigmoid())
+                              bg_mean_offset=bg_mean_offset,
+                              bg_var_per_obs=bg_var_per_obs,
+                              bg_mean_per_obs=bg_mean_per_obs)).to(dev)
     # Learned detector noise: a checkpoint restores what it fitted; a new run
     # builds it from --detector-noise.  auto: one global B when preparation
     # replaced the declared gain by its calibration, whose estimate is biased
@@ -1304,7 +1345,7 @@ def build_stack(bundle: PrepBundle, args, *, ckpt: dict | None = None,
         prior=prior,
         bg_var_factor=float(bvf),
         bg_mean_offset=float(bg_mean_offset), inner_points=int(n_points),
-        miss=float(miss), outlier=float(outlier), detector_noise=noise_mode or "off",
+        detector_noise=noise_mode or "off",
         wilson_degree=wilson_degree, basis=basis,
         scatter_components=int(scale.heads.n_components),
     )
@@ -1312,8 +1353,7 @@ def build_stack(bundle: PrepBundle, args, *, ckpt: dict | None = None,
         print(f"intensity prior: {prior}", flush=True)
         print(f"stack: amortised scale, "
               f"{scale.heads.n_components}-component Gaussian mixture scatter, "
-              f"miss {miss:.3f}, " + (f"outlier {outlier:.4f}, " if outlier else "")
-              + f"SplitLogGrid({n_points}), "
+              f"SplitLogGrid({n_points}), "
               f"outer {settings['k_coarse']}/{settings['m_fine']} "
               f"n_sigma {settings['n_sigma']:g}, "
               f"Poisson(bg_var={bvf:.4f}"

@@ -104,15 +104,15 @@ def test_patterns_of_no_dataset_train_and_are_not_merged(tmp_path, monkeypatch, 
 def test_research_options_parse_but_stay_out_of_help():
     parser = train._build_parser()
     hidden = {'--noise-lr-mult': '10', '--context-folds': '3', '--d-model': '64',
-              '--eval-every': '50', '--heldout-stream': 'h.stream', '--outlier-frac': '0.01',
+              '--eval-every': '50', '--heldout-stream': 'h.stream',
               '--ctx-layers': '4', '--query-layers': '0', '--tether-weight': '2'}
     flags = ['--refine-geometry']
     text = parser.format_help()
     assert not [o for o in hidden if o in text]
     assert not [o for o in flags if o in text]
     a = parser.parse_args(['x.stream', '-o', 'run', *(t for o, v in hidden.items() for t in (o, v)), *flags])
-    assert (a.noise_lr_mult, a.context_folds, a.d_model, a.eval_every, a.heldout_stream,
-            a.outlier_frac) == (10.0, 3, 64, 50, Path('h.stream'), 0.01)
+    assert (a.noise_lr_mult, a.context_folds, a.d_model, a.eval_every,
+            a.heldout_stream) == (10.0, 3, 64, 50, Path('h.stream'))
     assert (a.ctx_layers, a.query_layers, a.refine_geometry) == (4, 0, True)
     assert a.tether_weight == 2.0 and a.tether is None
     assert parser.parse_args(['x.stream', '-o', 'run', '--tether', 'gauge']).tether == ('gauge',)
@@ -125,7 +125,7 @@ def test_research_options_parse_but_stay_out_of_help():
     assert parser.parse_args(['x.stream', '-o', 'run']).steps == 400
 
 
-@pytest.mark.parametrize('option,value', [('--miss-frac', '1'), ('--outlier-frac', '-0.1'), ('--noise-terms', 'C'),
+@pytest.mark.parametrize('option,value', [('--noise-terms', 'C'),
                                           ('--tether', 'gauge,wobble'), ('--tether-weight', '0')])
 def test_out_of_range_training_options_fail_at_parsing(option, value, capsys):
     with pytest.raises(SystemExit):
@@ -134,7 +134,7 @@ def test_out_of_range_training_options_fail_at_parsing(option, value, capsys):
 
 
 @pytest.mark.parametrize('module', [train,merge_nn])
-@pytest.mark.parametrize('option,value', [('--gain','garbage'),('--prior','none'),('--scatter-family','mixture'),('--calib-degree','9,9')])
+@pytest.mark.parametrize('option,value', [('--gain','garbage'),('--prior','none'),('--scatter-family','mixture'),('--calib-degree','9,9'),('--miss-frac','0.03'),('--outlier-frac','0.01')])
 def test_invalid_or_removed_options_fail_before_loading(module,option,value,capsys):
     prefix = [] if module is train else ['model.pt']
     with pytest.raises(SystemExit):
@@ -401,7 +401,7 @@ def test_validation_interval_does_not_grow_with_the_states(tmp_path,monkeypatch)
 def test_resume_continues_from_a_checkpoint(tmp_path,monkeypatch):
     _two_state_bundle(monkeypatch)
     first,again,more=tmp_path/'first',tmp_path/'again',tmp_path/'more'
-    train.main(['x.stream','-o',str(first),'--device','cpu','--steps','4','--seed','17','--miss-frac','0.1',
+    train.main(['x.stream','-o',str(first),'--device','cpu','--steps','4','--seed','17',
                 '--tether-weight','2','--no-merge'])
     start=torch.load(first/'last.pt',weights_only=False)
     assert start['updates']==4
@@ -441,7 +441,7 @@ def test_resume_refuses_the_options_of_a_new_model_and_warns_of_another_seed(tmp
     first=tmp_path/'first'
     train.main(['x.stream','-o',str(first),'--device','cpu','--steps','2','--seed','17','--no-merge'])
     resume=['x.stream','--device','cpu','--resume',str(first/'best.pt'),'--no-merge']
-    for option in (['--d-model','32'],['--miss-frac','0.2'],['--tether','none'],['--pseudo-translation','off'],
+    for option in (['--d-model','32'],['--tether','none'],['--pseudo-translation','off'],
                    ['--detector-noise','off'],['--no-refine-geometry']):
         with pytest.raises(SystemExit,match=option[0].replace('--no-','--')):
             train.main([*resume,'-o',str(tmp_path/'refused'),*option])

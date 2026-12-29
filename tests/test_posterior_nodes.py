@@ -43,9 +43,9 @@ def problem(n=20000, n_hkl=700, K=31, c=4, seed=5):
     return f(counts), f(bg), f(mu), f(mix), hkl.cuda(), f(v)
 
 
-def build(bvf: float, miss: float, outlier: float = 0.0):
+def build(bvf: float):
     lik = Poisson(bg_var_factor=bvf, bg_mean_offset=bvf)
-    obj = MarginalNLL(SplitLogGrid(n_points=192), lik, miss_frac=miss, outlier_frac=outlier).cuda()
+    obj = MarginalNLL(SplitLogGrid(n_points=192), lik).cuda()
     return obj, PredictedMixtureScatter(4, fixed_gaussian=True)
 
 
@@ -61,33 +61,24 @@ def fused(obj, scatter, mu, n_ph, bg, meta, v, n_hkl):
     q, lik = obj.quadrature, obj.likelihood
     sig_b2 = q._sig_b2(lik, bg)
     p = q.grid_params(n_ph, bg, sig_b2, q._bg_mean_offset(lik))
-    olog = obj.outlier_logit
-    return posterior_node_sums(mu, scatter.mixture_obs(meta), obj.miss_logit, v, meta.hkl_idx,
-                               n_ph, p, q.n_points, sig_b2=sig_b2, n_hkl=n_hkl, outlier_logit=olog,
-                               log_out=obj.log_outlier(n_ph, bg) if olog is not None else None)
+    return posterior_node_sums(mu, scatter.mixture_obs(meta), v, meta.hkl_idx,
+                               n_ph, p, q.n_points, sig_b2=sig_b2, n_hkl=n_hkl)
 
 
-@pytest.mark.parametrize("bvf,miss,outlier", [(1.16, 0.03, 0.0), (0.0, 0.0, 0.0), (1.16, 0.03, 0.01),
-                                               (1.16, 0.0, 0.01)])
-def test_values_and_gradients_match_node_loop(bvf, miss, outlier):
+@pytest.mark.parametrize("bvf", [1.16, 0.0])
+def test_values_and_gradients_match_node_loop(bvf):
     n_ph, bg, mu0, mix0, hkl, v = problem()
-    if outlier:
-        # a few gross count errors, both signs, so the component carries weight
-        n_ph = n_ph.clone()
-        n_ph[8:208:2] += 4000.0
-        n_ph[9:209:2] = (n_ph[9:209:2] - 3000.0).clamp(min=0.0)
     n_hkl = v.shape[0]
     meta = Meta(torch.arange(len(mu0), device="cuda"), hkl)
     out = {}
     for name, fn in (("loop", node_loop), ("fused", fused)):
-        obj, scatter = build(bvf, miss, outlier)
+        obj, scatter = build(bvf)
         mu = mu0.clone().requires_grad_()
         mix = mix0.clone().requires_grad_()
         scatter.set_prediction(meta.obs_id, mix)
         S = fn(obj, scatter, mu, n_ph, bg, meta, v, n_hkl)
         W = torch.randn(S.shape, generator=torch.Generator().manual_seed(3)).cuda()
-        params = ([mu, mix] + ([obj.miss_logit] if obj.miss_logit is not None else [])
-                  + ([obj.outlier_logit] if obj.outlier_logit is not None else []))
+        params = [mu, mix]
         out[name] = (S.detach(), torch.autograd.grad((S * W).sum(), params))
     S_ref, g_ref = out["loop"]
     S_new, g_new = out["fused"]
@@ -99,7 +90,7 @@ def test_values_and_gradients_match_node_loop(bvf, miss, outlier):
 def test_accumulate_dispatches_to_the_kernel(monkeypatch):
     n_ph, bg, mu, mix, hkl, v = problem(n=5000, n_hkl=200, K=9)
     meta = Meta(torch.arange(len(mu), device="cuda"), hkl)
-    obj, scatter = build(1.16, 0.03)
+    obj, scatter = build(1.16)
     scatter.set_prediction(meta.obs_id, mix)
 
     class Pred:
@@ -112,33 +103,13 @@ def test_accumulate_dispatches_to_the_kernel(monkeypatch):
     torch.testing.assert_close(got, want, rtol=1e-5, atol=2e-3)
 
 
-def test_outlier_component_absorbs_a_gross_count_error():
-    # with the component one gross count error barely moves the reflection's curve; without it,
-    # it dominates
-    n_ph, bg, mu, mix, hkl, v = problem(n=4000, n_hkl=100, K=9)
-    meta = Meta(torch.arange(len(mu), device="cuda"), hkl)
-    bad = n_ph.clone()
-    j0 = int((hkl == 0).nonzero()[0])
-    bad[j0] = bad[j0] + 20000.0                     # one zinger among the reflection's observations
-    shift = {}
-    for outlier in (0.0, 0.01):
-        obj, scatter = build(1.16, 0.03, outlier)
-        scatter.set_prediction(meta.obs_id, mix)
-        a = fused(obj, scatter, mu, n_ph, bg, meta, v, 100)
-        b = fused(obj, scatter, mu, bad, bg, meta, v, 100)
-        # where the corrupted reflection's posterior sits on its nodes (flat prior)
-        mean = lambda c: float((torch.softmax(c, 0) * v[0]).sum())
-        shift[outlier] = abs(mean(b[0]) - mean(a[0]))
-    assert shift[0.01] < 0.2 * shift[0.0], shift
-
-
 def fused_noise(obj, scatter, mu, n_ph, bg, meta, v, n_hkl):
     from torchsx.merging.quadrature._posterior_nodes_triton import posterior_node_sums
     q, lik = obj.quadrature, obj.likelihood
     noise = obj.noise_terms(meta)
     sig_b2 = q._sig_b2(lik, bg)
     p = q.grid_params(n_ph, bg, sig_b2, q._bg_mean_offset(lik), noise)
-    return posterior_node_sums(mu, scatter.mixture_obs(meta), obj.miss_logit, v, meta.hkl_idx,
+    return posterior_node_sums(mu, scatter.mixture_obs(meta), v, meta.hkl_idx,
                                n_ph, p, q.n_points, sig_b2=sig_b2, n_hkl=n_hkl, noise=noise)
 
 
@@ -160,15 +131,15 @@ def random_noise(M, seed=11):
     return u(1e-2, 50.0), u(0.3, 5.0)
 
 
-@pytest.mark.parametrize("bvf,miss", [(1.16, 0.03), (0.0, 0.0), (1.16, 0.0), (0.0, 0.03)])
-def test_detector_noise_values_and_gradients_match_node_loop(bvf, miss):
+@pytest.mark.parametrize("bvf", [1.16, 0.0])
+def test_detector_noise_values_and_gradients_match_node_loop(bvf):
     n_ph, bg, mu0, mix0, hkl, v = problem()
     n_hkl, M = v.shape[0], len(mu0)
     logs = random_noise(M)
     out = {}
     for name in ("loop", "fused"):
         meta = Meta(torch.arange(M, device="cuda"), hkl)
-        obj, scatter = build(bvf, miss)
+        obj, scatter = build(bvf)
         obj = with_noise(obj, meta, logs)
         mu = mu0.clone().requires_grad_()
         mix = mix0.clone().requires_grad_()
@@ -177,8 +148,7 @@ def test_detector_noise_values_and_gradients_match_node_loop(bvf, miss):
              else fused_noise(obj, scatter, mu, n_ph, bg, meta, v, n_hkl))
         W = torch.randn(S.shape, generator=torch.Generator().manual_seed(3)).cuda()
         dn = obj.detector_noise
-        params = ([mu, mix, dn.log_A, dn.log_B]
-                  + ([obj.miss_logit] if obj.miss_logit is not None else []))
+        params = [mu, mix, dn.log_A, dn.log_B]
         out[name] = (S.detach(), torch.autograd.grad((S * W).sum(), params))
     S_ref, g_ref = out["loop"]
     S_new, g_new = out["fused"]
@@ -197,7 +167,7 @@ def test_detector_noise_at_poisson_is_the_plain_kernel():
     n_ph, bg, mu, mix, hkl, v = problem(n=5000, n_hkl=200, K=9)
     M = len(mu)
     meta = Meta(torch.arange(M, device="cuda"), hkl)
-    obj, scatter = build(1.16, 0.03)
+    obj, scatter = build(1.16)
     scatter.set_prediction(meta.obs_id, mix)
     plain = fused(obj, scatter, mu, n_ph, bg, meta, v, 200)
     tiny = torch.full((M,), math.log(1e-12), device="cuda")

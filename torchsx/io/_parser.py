@@ -231,6 +231,10 @@ def _parse_chunks(
         geometry.panel_names, max(1, int(n_workers)),
     )
     tensors = {k: torch.from_numpy(a) for k, a in cols.items()}
+    # torchsx-native <= 0.1.0 stores a missing diffraction limit as 999 Å; it is
+    # missing data (NaN), not an extreme crystal (#49).
+    res = tensors["resolution"]
+    res[res >= 999.0] = float("nan")
     return tensors, filenames, events, {k: list(v) for k, v in report.items()}
 
 

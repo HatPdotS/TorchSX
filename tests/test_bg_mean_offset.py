@@ -10,7 +10,7 @@ The two things these tests exist to catch:
 
 * the offset silently going missing in one of the paths that reimplement the
   Poisson integrand instead of calling ``log_prob_given_signal`` (the eager
-  window, the Triton kernels, the analytic tail, the miss term), and
+  window, the Triton kernels, the analytic tail), and
 * the mirror-image failure -- applying it twice, once in the likelihood and
   again in a quadrature that only meant to place its grid.
 """
@@ -81,23 +81,6 @@ def test_offset_changes_the_marginal():
                                mu, n_ph, bg, None, None)
     on = q.marginalize_signal(_scatter(la, lb), Poisson(C), mu, n_ph, bg, None, None)
     assert float((off - on).abs().max()) > 1e-3
-
-
-# ── the miss term ─────────────────────────────────────────────────────
-
-@pytest.mark.parametrize("offset", [0.0, C])
-def test_log_miss_is_the_grids_own_analytic_tail(offset):
-    """``_log_miss`` must be the ``S = 0`` limit of the marginal it is mixed
-    with, on the same background -- so it is taken from the cached ``log_L0``."""
-    n_ph, bg, _, _, _ = _batch("cpu", M=512)
-    lik = Poisson(bg_var_factor=C, bg_mean_offset=offset)
-    q = SplitLogGrid(n_points=192)
-    obj = MarginalNLL(q, lik, miss_frac=0.03)
-    p = q.grid_params(n_ph, bg, q._sig_b2(lik, bg), offset)
-    assert torch.equal(obj._log_miss(n_ph, bg), p["log_L0"])
-    # and the generic (non-SplitLogGrid) path agrees with it
-    assert torch.allclose(obj._log_miss(n_ph, bg),
-                          super(SplitLogGrid, q).log_miss(lik, n_ph, bg), atol=0)
 
 
 # ── caching ───────────────────────────────────────────────────────────

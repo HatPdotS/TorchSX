@@ -108,8 +108,12 @@ def fold_layout(group_id: Tensor, folds: int, tokens: int = 1 << 18,
     for ``torch.compile``, so every length in a compiled block is a multiple
     of the one size ``L // folds`` and one graph serves every block.
     """
-    order = torch.argsort(group_id, stable=True)
-    _, counts = torch.unique_consecutive(group_id[order], return_counts=True)
+    uniq, counts = torch.unique_consecutive(group_id, return_counts=True)
+    if uniq.numel() <= 1 or torch.unique(uniq).numel() == uniq.numel():
+        order = None
+    else:
+        order = torch.argsort(group_id, stable=True)
+        _, counts = torch.unique_consecutive(group_id[order], return_counts=True)
     starts = torch.cumsum(counts, 0) - counts
     by_size = torch.argsort(counts, stable=True)
     sizes = counts[by_size].tolist()
@@ -137,7 +141,7 @@ def fold_layout(group_id: Tensor, folds: int, tokens: int = 1 << 18,
         ar = torch.arange(L, device=group_id.device)
         valid = ar[None, :] < c[:, None]
         pos = st[:, None] + torch.minimum(ar[None, :], (c - 1).clamp(min=0)[:, None])
-        idx, valid = order[pos].view(-1, L // U, U), valid.view(-1, L // U, U)
+        idx, valid = (pos if order is None else order[pos]).view(-1, L // U, U), valid.view(-1, L // U, U)
         for t in (idx, valid):
             torch._dynamo.mark_static(t, 2)
         blocks.append((idx, valid))
@@ -274,17 +278,25 @@ class AttentionBlock(nn.Module):
         B, Lq, D = q.shape
         H, dh = self.n_heads, self.d_head
         qn = self.norm_q(q)
-        kvn = qn if self.self_attention else self.norm_kv(kv)
-        Lk = kvn.shape[1]
-        Q = self.w_q(qn).view(B, Lq, H, dh).transpose(1, 2)
-        K = self.w_k(kvn).view(B, Lk, H, dh).transpose(1, 2)
-        V = self.w_v(kvn).view(B, Lk, H, dh).transpose(1, 2)
+        if self.self_attention:
+            w_qkv = torch.cat([self.w_q.weight, self.w_k.weight, self.w_v.weight], dim=0)
+            Q, K, V = torch.nn.functional.linear(qn, w_qkv).view(B, Lq, 3, H, dh).unbind(2)
+            Q, K, V = Q.transpose(1, 2), K.transpose(1, 2), V.transpose(1, 2)
+        else:
+            kvn = self.norm_kv(kv)
+            Lk = kvn.shape[1]
+            Q = self.w_q(qn).view(B, Lq, H, dh).transpose(1, 2)
+            w_kv = torch.cat([self.w_k.weight, self.w_v.weight], dim=0)
+            K, V = torch.nn.functional.linear(kvn, w_kv).view(B, Lk, 2, H, dh).unbind(2)
+            K, V = K.transpose(1, 2), V.transpose(1, 2)
         if self.bf16 and q.is_cuda:
             Q, K, V = Q.to(self.half), K.to(self.half), V.to(self.half)
         if block_mask is not None:
-            a = flex_attention(Q, K, V, block_mask=block_mask, kernel_options=FLEX_KERNEL_OPTIONS).to(q.dtype)
+            a = flex_attention(Q, K, V, block_mask=block_mask, kernel_options=FLEX_KERNEL_OPTIONS)
         else:
-            a = torch.nn.functional.scaled_dot_product_attention(Q, K, V, attn_mask=keep).to(q.dtype)
+            a = torch.nn.functional.scaled_dot_product_attention(Q, K, V, attn_mask=keep)
+        if a.dtype != q.dtype:
+            a = a.to(q.dtype)
         return self.ff(q + self.w_o(a.transpose(1, 2).reshape(B, Lq, D)))
 
 
@@ -404,6 +416,8 @@ class FoldTransformerEncoder(nn.Module):
             compile = os.environ.get("TORCHSX_PEER_COMPILE", "1") != "0"
         if bf16 is None:
             bf16 = os.environ.get("TORCHSX_PEER_BF16", "1") != "0"
+        self.bf16 = bool(bf16)
+        self.half = torch.bfloat16
         self.compile = bool(compile)
         if flex is None:
             flex = os.environ.get("TORCHSX_FOLD_FLEX", "1") != "0"
@@ -495,8 +509,9 @@ class FoldTransformerEncoder(nn.Module):
             capability = torch.cuda.get_device_capability(device)
         has_bf16 = capability is None or capability[0] >= 8
         self.flex_device = has_bf16
+        self.half = torch.bfloat16 if has_bf16 else torch.float16
         for blk in (*self.ctx_blocks, *self.query_blocks):
-            blk.half = torch.bfloat16 if has_bf16 else torch.float16
+            blk.half = self.half
 
     def layout(self, group_id: Tensor) -> list[tuple[Tensor, Tensor]]:
         """The packed blocks of one batch (:func:`fold_layout` under ``tokens``)."""
@@ -578,19 +593,20 @@ class FoldTransformerEncoder(nn.Module):
             torch._dynamo.mark_static(t, 3)
         if crys is not None:
             torch._dynamo.mark_static(crys, 1)
-        return rows_self, rows_meas, crys, valid
+        n_keys = (1 + valid.flatten(1).sum(-1)).to(torch.int32)
+        return rows_self, rows_meas, crys, valid, n_keys
 
     def network(self, rows_self: Tensor, rows_meas: Tensor, crys: Tensor | None,
-                valid: Tensor) -> tuple[Tensor, Tensor]:
+                valid: Tensor, n_keys: Tensor | None = None) -> tuple[Tensor, Tensor]:
         """The network on one packed block's gathered rows (:meth:`gather`): the input
         embeddings and every run (:meth:`_block`)."""
         xs = rows_self.flatten(1, 2)
         g = self.input_geometry(xs)
         m = self.input_measurement(rows_meas.flatten(1, 2))
-        return self._block(g, m, crys, valid, xs if self.refine_geometry else g.new_zeros(0))
+        return self._block(g, m, crys, valid, xs if self.refine_geometry else g.new_zeros(0), n_keys)
 
     def _block(self, g: Tensor, m: Tensor, crys: Tensor | None, valid: Tensor,
-               xs: Tensor) -> tuple[Tensor, Tensor]:
+               xs: Tensor, n_keys_in: Tensor | None = None) -> tuple[Tensor, Tensor]:
         """Every run of one packed block: ``(B, L, D)`` embeddings, slot ``l`` read from
         run ``l % K``, and each run's geometry correction ``(K * B, 4)`` (empty without
         ``refine_geometry``).  ``valid`` in the layout's ``(B, L // K, K)``."""
@@ -617,15 +633,18 @@ class FoldTransformerEncoder(nn.Module):
         if (self.flex and self.flex_device and g.is_cuda and torch.is_grad_enabled()
                 and torch.compiler.is_compiling()):
             # every run reads its crystal token and its observations: a prefix of the keys
-            n_keys = (1 + valid.sum(-1)).repeat(K)                                    # (K * B,)
-            R = slots.shape[1]
+            if n_keys_in is not None:
+                n_keys = n_keys_in.repeat(K)                                          # (K * B,)
 
-            def is_key(b, h, q, kv):
-                # read off ``valid`` itself, a graph input: inductor cannot index
-                # a buffer computed inside the graph from a flex kernel everywhere;
-                # the sizes it reads are the inputs' own (B, R), not L = R * K
-                s = (kv - 1).clamp(min=0)
-                return (kv == 0) | slots[b % B, (s // K).clamp(max=R - 1), s % K]
+                def is_key(b, h, q, kv):
+                    return kv < n_keys_in[b % B]
+            else:
+                n_keys = (1 + valid.sum(-1)).repeat(K)                                # (K * B,)
+                R = slots.shape[1]
+
+                def is_key(b, h, q, kv):
+                    s = (kv - 1).clamp(min=0)
+                    return (kv == 0) | slots[b % B, (s // K).clamp(max=R - 1), s % K]
             ctx_mask = key_prefix_mask(n_keys, 1 + L, 1 + L, is_key)
             query_mask = key_prefix_mask(n_keys, L // K, 1 + L, is_key)
         correction = x.new_zeros(0, 4)
@@ -635,21 +654,26 @@ class FoldTransformerEncoder(nn.Module):
             live = valid[None].expand(K, -1, -1).reshape(K * B, L, 1)
             correction = x.new_zeros(K * B, 4)
             applied = None
-        for i, blk in enumerate(self.ctx_blocks):
-            x = blk(x, None, keep, ctx_mask)
-            if self.refine_geometry:
-                correction = correction + self.geometry_heads[i](x[:, 0])
-                emb = (self._geometry_change(q0, k0, correction, K) @ w_geo.T) * live   # (K * B, L, D)
-                step = emb if applied is None else emb - applied
-                x = torch.cat([x[:, :1], x[:, 1:] + step], dim=1)
-                applied = emb
-        # run f's queries are its own fold's slots f, f + K, f + 2K, ...
-        Lq = L // K
-        q = x[:, 1:].reshape(K, B, Lq, K, D)[runs, :, :, runs].reshape(K * B, Lq, D)
-        for blk in self.query_blocks:
-            q = blk(q, x, keep, query_mask)
+        use_bf16 = self.bf16 and self.half is torch.bfloat16 and g.is_cuda
+        if use_bf16:
+            x = x.to(torch.bfloat16)
+        with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=use_bf16):
+            for i, blk in enumerate(self.ctx_blocks):
+                x = blk(x, None, keep, ctx_mask)
+                if self.refine_geometry:
+                    with torch.amp.autocast("cuda", enabled=False):
+                        correction = correction + self.geometry_heads[i](x[:, 0].float())
+                        emb = (self._geometry_change(q0, k0, correction, K) @ w_geo.T) * live
+                        step = emb if applied is None else emb - applied
+                        applied = emb
+                    x = torch.cat([x[:, :1], x[:, 1:] + step.to(x.dtype)], dim=1)
+            # run f's queries are its own fold's slots f, f + K, f + 2K, ...
+            Lq = L // K
+            q = x[:, 1:].reshape(K, B, Lq, K, D)[runs, :, :, runs].reshape(K * B, Lq, D)
+            for blk in self.query_blocks:
+                q = blk(q, x, keep, query_mask)
         # [f, b, j] -> slot j K + f
-        z = q.reshape(K, B, L // K, D).permute(1, 2, 0, 3).reshape(B, L, D)
+        z = q.reshape(K, B, L // K, D).permute(1, 2, 0, 3).reshape(B, L, D).float()
         if self.refine_geometry:
             correction = torch.cat([correction[:, :3] * self.ROT_SCALE,
                                     correction[:, 3:] * self.ENERGY_SCALE], dim=1)

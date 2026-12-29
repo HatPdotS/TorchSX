@@ -381,6 +381,8 @@ def _write_stream_reconstruct_python(
                 )
 
                 res_A = float(resolution_np[cid])
+                if res_A != res_A:              # missing limit (NaN): CrystFEL's "inf A"
+                    res_A = float("inf")
                 res_nm = 10.0 / res_A if res_A > 0 else 0.0
                 f.write(f"diffraction_resolution_limit = {res_nm:.2f} nm^-1 or {res_A:.2f} A\n")
 

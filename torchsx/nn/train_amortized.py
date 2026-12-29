@@ -27,7 +27,7 @@ from pathlib import Path
 import torch
 from torch import Tensor
 
-from torchsx.merging.likelihood.detector_noise import SourceTerms
+from torchsx.merging.likelihood.detector_noise import ProbixiNoise, SourceTerms
 from torchsx.merging.likelihood.poisson import poisson_logpeak
 from torchsx.merging.observations import PreparedObs
 from torchsx.nn.merge_target import MergeTargetOut, unity_merge
@@ -325,6 +325,13 @@ class TrainConfig:
     #: whatever the multiplicity (see ``merge``); shrinking the window squares
     #: that away.  Set to a single value for a one-pass locate.
     locate_windows: tuple[float, ...] = (8.0, 1.0, 0.125)
+    #: Cap observations per batch during ``merge()`` (accumulation is additive
+    #: over batches, so large-cell merges do not need training-sized batches on
+    #: the GPU).  ``None`` uses ``max_obs_per_batch`` unchanged.
+    merge_max_obs_per_batch: int | None = 2_000_000
+    #: Cache per-crystal frozen predictions on the first merge pass and reuse
+    #: them across subsequent locating rounds, final accumulation and split halves.
+    cache_merge_predictions: bool = True
     seed: int = 0
     outdir: str = "."
     device: str = "cuda"
@@ -506,8 +513,8 @@ class AmortizedTrainer:
             if not prm.requires_grad:
                 continue
             (no_decay if prm.ndim <= 1 else decay).append(prm)
-        # the objective may carry its own scalars (the miss fraction); they are
-        # fitted with the network, undecayed.  The detector noise gets its own rate.
+        # the objective may carry its own parameters (detector noise); they are
+        # fitted with the network, undecayed, with detector noise on its own rate.
         noise_ids = {id(p) for p in (self.objective.detector_noise.parameters()
                                      if getattr(self.objective, "detector_noise", None) is not None else [])}
         noise = []
@@ -551,6 +558,9 @@ class AmortizedTrainer:
         #: Names of the crystal splits, in split-index order (empty = one
         #: unnamed split).  Travels to the checkpoint and names the outputs.
         self.split_names: list[str] = []
+        self._merge_cache = None
+        self._merge_cache_state: int | None = None
+        self._merge_cache_shared = False
 
         # Resolution shell (equal observation count, low d first), for the
         # calibration breakdown.  Every observation of a reflection shares its
@@ -712,9 +722,12 @@ class AmortizedTrainer:
         # calibration change when nothing about the residuals moved.  At a
         # typical background the term is as large as sigma^2 itself, so it is
         # not a refinement.
-        bvf = float(getattr(getattr(self.objective, "likelihood", None),
-                            "bg_var_factor", 0.0) or 0.0)
-        var_count = sigma**2 + bvf * bg.clamp(min=0.0)
+        lik = getattr(self.objective, "likelihood", None)
+        if getattr(lik, "bg_var_per_obs", False) and getattr(meta, "bg_var_coef", None) is not None:
+            bvf_obs = meta.bg_var_coef.to(device=bg.device, dtype=bg.dtype)
+        else:
+            bvf_obs = float(getattr(lik, "bg_var_factor", 0.0) or 0.0)
+        var_count = sigma**2 + bvf_obs * bg.clamp(min=0.0)
         noise = (self.objective.noise_terms(meta)
                  if hasattr(self.objective, "noise_terms") else None)
         if noise is not None:
@@ -730,7 +743,9 @@ class AmortizedTrainer:
         # E[n] = K*I0 + bg + offset, so the residual this metric standardises
         # has to subtract the same background the loss used.  (Small at a
         # typical background -- it keeps the metric honest, it is not a fix.)
-        resid = (n_ph - bg - _bg_mean_offset(self.objective)) - K * I0
+        bg_off = (bvf_obs if getattr(lik, "bg_mean_per_obs", False)
+                  else _bg_mean_offset(self.objective))
+        resid = (n_ph - bg - bg_off) - K * I0
         tgt = MergeTargetOut(
             log_I0=I0.clamp(min=1e-12).log(), I0=I0, resid=resid, var=var,
             z=resid / var.sqrt(),
@@ -779,6 +794,7 @@ class AmortizedTrainer:
         diag = (self._diagnostics(meta, pred, tgt, rows)
                 if self.step_i % self.cfg.log_every == 0 else {})
         del meta, pred, tgt, nll, n_ph, bg, sigma, loss
+        self._clear_quadrature_cache()
         if hasattr(self.scale, "encoder_backward"):
             self.scale.encoder_backward()
         gn = grad_norms(self.scale)
@@ -1015,7 +1031,7 @@ class AmortizedTrainer:
             self._best_state = {
                 k: v.detach().clone() for k, v in self.scale.state_dict().items()
             }
-            # the objective's own scalars (miss fraction) belong to the same snapshot
+            # the objective's own parameters (detector noise) belong to the same snapshot
             self._best_obj_state = {
                 k: v.detach().clone() for k, v in self.objective.state_dict().items()
             }
@@ -1059,7 +1075,9 @@ class AmortizedTrainer:
                     # checkpoint (see _pipeline's kind check) instead of merging
                     # it at the uncorrected background convention.
                     "kind": type(getattr(self.objective, "quadrature", None)).__name__
-                            + ("+bgmean" if _bg_mean_offset(self.objective) else ""),
+                            + ("+bgmean" if (_bg_mean_offset(self.objective)
+                                             or getattr(getattr(self.objective, "likelihood", None),
+                                                        "bg_mean_per_obs", False)) else ""),
                     "n_points": getattr(getattr(self.objective, "quadrature", None),
                                         "n_points", None),
                 },
@@ -1074,11 +1092,19 @@ class AmortizedTrainer:
                 # silent mismatch here changes the merge without any error.
                 "likelihood": {
                     "kind": type(getattr(self.objective, "likelihood", None)).__name__
-                            + ("+bgmean" if _bg_mean_offset(self.objective) else ""),
+                            + ("+bgmean" if (_bg_mean_offset(self.objective)
+                                             or getattr(getattr(self.objective, "likelihood", None),
+                                                        "bg_mean_per_obs", False)) else ""),
                     "bg_var_factor": float(getattr(
                         getattr(self.objective, "likelihood", None),
                         "bg_var_factor", 0.0) or 0.0),
                     "bg_mean_offset": _bg_mean_offset(self.objective),
+                    "bg_var_per_obs": bool(getattr(
+                        getattr(self.objective, "likelihood", None),
+                        "bg_var_per_obs", False)),
+                    "bg_mean_per_obs": bool(getattr(
+                        getattr(self.objective, "likelihood", None),
+                        "bg_mean_per_obs", False)),
                 },
                 "data": dict(self.data_recipe or {}),
                 "scale": {
@@ -1094,16 +1120,10 @@ class AmortizedTrainer:
                                       else self.scale.features.phase_classes.definition()),
                 },
                 "splits": list(self.split_names or []),
-                # scatter family and miss component, so a merge rebuilds the
-                # SAME likelihood the network was fitted under
+                # scatter family, so a merge rebuilds the SAME likelihood the
+                # network was fitted under
                 "scatter": {
                     "n_components": int(self.scale.heads.n_components),
-                    "miss_logit": (None if getattr(self.objective, "miss_logit", None) is None
-                                   else float((getattr(self, "_best_obj_state", None) or {}).get(
-                                       "miss_logit", self.objective.miss_logit.detach()))),
-                    "outlier_logit": (None if getattr(self.objective, "outlier_logit", None) is None
-                                      else float((getattr(self, "_best_obj_state", None) or {}).get(
-                                          "outlier_logit", self.objective.outlier_logit.detach()))),
                 },
                 "detector_noise": self._detector_noise_record(),
                 "best_step": self.best_step,
@@ -1201,6 +1221,25 @@ class AmortizedTrainer:
         self._install(self._mean_of_recent())
         self._recent.clear()
         return True
+
+    def _clear_quadrature_cache(self) -> None:
+        q = getattr(self.objective, "quadrature", None)
+        if q is not None and hasattr(q, "clear_cache"):
+            q.clear_cache()
+        if hasattr(self.objective, "_noise_cache"):
+            self.objective._noise_cache = None
+
+    @contextmanager
+    def cached_merge(self):
+        """Share one per-crystal prediction cache across ``merge()`` calls in this block."""
+        prev = (self._merge_cache, self._merge_cache_state, self._merge_cache_shared)
+        self._merge_cache, self._merge_cache_state, self._merge_cache_shared = None, None, True
+        try:
+            yield
+        finally:
+            if self._merge_cache is not None:
+                self._merge_cache.close()
+            self._merge_cache, self._merge_cache_state, self._merge_cache_shared = prev
 
     @torch.no_grad()
     def merge(self, *, crystals: Tensor | None = None, condition: int | None = None, **kwargs) -> dict:
@@ -1302,8 +1341,12 @@ class AmortizedTrainer:
                 sig = (n_ph - bg).double()
                 h = meta.hkl_idx
                 ratio = sig / K
+                bvf_cur = (meta.bg_var_coef.double()
+                           if getattr(self.objective.likelihood, "bg_var_per_obs", False)
+                           and getattr(meta, "bg_var_coef", None) is not None
+                           else bvf)
                 var = ((K * I0_ref[h].double()).clamp(min=0)
-                       + bg.double() * (1.0 + bvf))
+                       + bg.double() * (1.0 + bvf_cur))
                 # per-observation variance of (n - bg) under the trained model:
                 # counting term plus the multiplicative log-scatter of width w.
                 # The counting term is the model's (K I0_ref + bg), not the
@@ -1366,90 +1409,130 @@ class AmortizedTrainer:
 
         # Locate the peak on THIS crystal set, then accumulate the same coarse
         # curve the loss uses -- additive over observations, hence over batches.
+        from torchsx.nn._merge_cache import MergePredictionCache, can_cache_merge
+
+        crystals_cpu = crystals.detach().cpu().long()
+        merge_cap = self.cfg.merge_max_obs_per_batch
+        merge_max_obs = (min(self.cfg.max_obs_per_batch, int(merge_cap))
+                         if merge_cap is not None else self.cfg.max_obs_per_batch)
+        merge_batches = lambda: self._batches(
+            merge_max_obs, crystals=crystals_cpu, shuffle=False
+        )
+
+        use_cache = (
+            bool(self.cfg.cache_merge_predictions)
+            and can_cache_merge(self.scale)
+            and crystals_cpu.numel() > 0
+            and int(crystals_cpu.unique().numel()) == int(crystals_cpu.numel())
+        )
+        cache = local_cache = None
+        populate = False
+        if use_cache:
+            if (self._merge_cache is not None
+                    and self._merge_cache_state == self._state
+                    and self._merge_cache.covers(crystals_cpu)):
+                cache = self._merge_cache
+            else:
+                cache = MergePredictionCache(
+                    n_crystals_total=self.index.n_crystals,
+                    n_obs_capacity=int(self.index.counts[crystals_cpu].sum()),
+                    n_components=self.scale.scatter.n_components,
+                    fixed_gaussian=self.scale.scatter.fixed_gaussian,
+                    has_panel=getattr(self.objective, "detector_noise", None) is not None,
+                    has_bg_var_coef=bool(getattr(self.objective.likelihood, "bg_var_per_obs", False)),
+                    has_obs_noise=isinstance(getattr(self.objective, "detector_noise", None),
+                                             ProbixiNoise),
+                )
+                populate = True
+                if self._merge_cache_shared and self._merge_cache is None:
+                    self._merge_cache = cache
+                    self._merge_cache_state = self._state
+                else:
+                    local_cache = cache
+
+        n_meas = torch.zeros(n_hkl, dtype=torch.long, device=dev)
+        readout = tether_readout and self._tether_phi is not None
+        seen_obs = []                     # (log K, reflection, crystal) of every observation
+
+        def _iter_preds(populate_cache: bool):
+            if populate_cache or cache is None:
+                for sel, rows in merge_batches():
+                    meta, n_ph, bg, _ = self._batch(rows.to(dev))
+                    if populate_cache:
+                        pred_raw = self.scale.predict(meta, anchor=False)
+                        cache.append_batch(sel, self.index.counts[sel], pred_raw, n_ph, bg, meta)
+                        pred = self.scale._anchor(pred_raw, meta)
+                        self.scale.scatter.set_prediction(meta.obs_id, pred.mix)
+                    else:
+                        pred = self.scale.prime(meta)
+                    yield meta, pred, n_ph, bg
+            else:
+                for meta, pred_raw, n_ph, bg in cache.iter_batches(crystals_cpu, merge_max_obs, dev):
+                    pred = self.scale._anchor(pred_raw, meta)
+                    self.scale.scatter.set_prediction(meta.obs_id, pred.mix)
+                    yield meta, pred, n_ph, bg
+
+        def _accumulate_pass(nodes: Tensor, *, populate_cache: bool, record_final: bool) -> tuple[Tensor, int]:
+            # A non-finite contribution is dropped where it is non-finite, not
+            # summed in.  ``accumulate`` is additive over observations, so a NaN
+            # from one batch otherwise propagates to every reflection that batch
+            # touched -- and since ``seen`` is ``acc.abs().sum(1) > 0`` and
+            # ``NaN > 0`` is False, the whole split comes back empty.
+            out = torch.zeros(n_hkl, nodes.shape[1], device=dev)
+            n_bad_t = torch.zeros((), dtype=torch.long, device=dev)
+            for meta, pred, n_ph, bg in _iter_preds(populate_cache):
+                c = tgt.accumulate(
+                    self.objective, self.scale.scatter, self.params, pred,
+                    n_ph, bg, meta.hkl_idx, meta, nodes,
+                )
+                bad = ~torch.isfinite(c)
+                n_bad_t = n_bad_t + bad.any(1).sum()
+                out = out + c.masked_fill(bad, 0.0)
+                if record_final:
+                    n_meas.add_(torch.bincount(meta.hkl_idx.long(), minlength=n_hkl))
+                    if readout:
+                        seen_obs.append((pred.log_K.detach().float(), meta.hkl_idx.int(), meta.crystal_id.int()))
+                self.scale.clear()
+                self._clear_quadrature_cache()
+            return out, int(n_bad_t)
+
+        # Locating rounds, each a full pass: anchor on the previous estimate and
+        # shrink the scan window.  The fitted parabola vertex carries an O(h^2)
+        # bias that does not shrink with multiplicity; shrinking the window
+        # squares it away so the grid covers the peak at every multiplicity.
         n_bad_loc = 0
-        # Locating rounds, each a full pass: anchor on the previous
-        # estimate and shrink the scan window.
-        #
-        # One round is not enough at high multiplicity.  The scan is
-        # 9 nodes over +-scan_halfwidth (2-nat spacing by default) and the
-        # peak is read off a parabola through three of them, but the
-        # accumulated log-likelihood is ``A v - B e^v`` -- exponential above
-        # the peak, linear below -- so the fitted vertex carries a bias of
-        # about half a nat that does NOT shrink with multiplicity (both the
-        # y-differences and the curvature scale with A, so the vertex does
-        # not move).  Meanwhile the grid built around it is n_sigma * sd
-        # wide with sd ~ 1/sqrt(A).  The two cross between 1e3 and 1e4
-        # counts per reflection: below that the grid still covers the peak,
-        # above it every reflection puts all its mass on the grid edge.
-        # The vertex bias is O(h^2), so each round of a shrinking
-        # window squares it away, and the grid covers the peak at every
-        # multiplicity.
         hw0 = tgt.scan_halfwidth
         centre = tgt.start_centre()
         loc_sd = None
         try:
-            for hw in self.cfg.locate_windows or (hw0,):
-                tgt.scan_halfwidth = float(hw)
-                scan = tgt.scan_grid(centre)
-                acc_s = torch.zeros(n_hkl, scan.shape[1], device=dev)
-                for _, rows in batches():
-                    meta, n_ph, bg, _ = self._batch(rows.to(dev))
-                    pred = self.scale.prime(meta)
-                    c = tgt.accumulate(
-                        self.objective, self.scale.scatter, self.params, pred,
-                        n_ph, bg, meta.hkl_idx, meta, scan,
+            try:
+                for r_idx, hw in enumerate(self.cfg.locate_windows or (hw0,)):
+                    tgt.scan_halfwidth = float(hw)
+                    scan = tgt.scan_grid(centre)
+                    acc_s, bad_r = _accumulate_pass(
+                        scan, populate_cache=(populate and r_idx == 0), record_final=False
                     )
-                    bad = ~torch.isfinite(c)
-                    if bool(bad.any()):
-                        n_bad_loc += int(bad.any(1).sum())
-                        c = c.masked_fill(bad, 0.0)
-                    acc_s = acc_s + c
-                    self.scale.clear()
-                centre, sd_r = tgt.peak_from_scan(acc_s, centre)
-                if loc_sd is None:
-                    # WIDTH comes from the wide round only.  Its trust /
-                    # one-sided / sd_max logic is scaled to the wide scan:
-                    # at a 0.125-nat window the returned sd is a local
-                    # curvature, which for a weak one-sided reflection is
-                    # tiny and yields a grid far too narrow: refining the
-                    # width too puts such reflections on the grid edge.
-                    # The wide round's width already tracks 1/sqrt(A); only
-                    # the CENTRE carries the parabola bias, so only the
-                    # centre is refined.
-                    loc_sd = sd_r
+                    n_bad_loc += bad_r
+                    centre, sd_r = tgt.peak_from_scan(acc_s, centre)
+                    if loc_sd is None:
+                        # WIDTH comes from the wide round only; at 0.125 nats the
+                        # returned sd is a local curvature that is too narrow for
+                        # weak one-sided reflections.
+                        loc_sd = sd_r
+            finally:
+                tgt.scan_halfwidth = hw0
+            tgt._loc = (centre, loc_sd)
+            v_nodes = centre[:, None] + loc_sd[:, None] * tgt.u_coarse[None, :]
+            acc, n_bad_acc = _accumulate_pass(v_nodes, populate_cache=False, record_final=True)
+        except Exception:
+            if populate and self._merge_cache is cache:
+                cache.close()
+                self._merge_cache = None
+                self._merge_cache_state = None
+            raise
         finally:
-            tgt.scan_halfwidth = hw0
-        tgt._loc = (centre, loc_sd)
-        v_nodes = centre[:, None] + loc_sd[:, None] * tgt.u_coarse[None, :]
-
-        # A non-finite contribution is dropped where it is non-finite, not
-        # summed in.  ``accumulate`` is additive over observations, so a NaN
-        # from one batch otherwise propagates to every reflection that batch
-        # touched -- and since ``seen`` is ``acc.abs().sum(1) > 0`` and
-        # ``NaN > 0`` is False, the whole split comes back empty.  Losing
-        # those reflections' share of one batch is worth far less than the
-        # split.
-        acc = torch.zeros(n_hkl, v_nodes.shape[1], device=dev)
-        n_meas = torch.zeros(n_hkl, dtype=torch.long, device=dev)
-        n_bad_acc = 0
-        readout = tether_readout and self._tether_phi is not None
-        seen_obs = []                     # (log K, reflection, crystal) of every observation
-        for _, rows in batches():
-            meta, n_ph, bg, _ = self._batch(rows.to(dev))
-            pred = self.scale.prime(meta)
-            c = tgt.accumulate(
-                self.objective, self.scale.scatter, self.params, pred,
-                n_ph, bg, meta.hkl_idx, meta, v_nodes,
-            )
-            bad = ~torch.isfinite(c)
-            if bool(bad.any()):
-                n_bad_acc += int(bad.any(1).sum())
-                c = c.masked_fill(bad, 0.0)
-            acc = acc + c
-            n_meas += torch.bincount(meta.hkl_idx.long(), minlength=n_hkl)
-            if readout:
-                seen_obs.append((pred.log_K.detach().float(), meta.hkl_idx.int(), meta.crystal_id.int()))
-            self.scale.clear()
+            if local_cache is not None:
+                local_cache.close()
         tether_rec = None
         if readout:
             from torchsx.merging.tether import TERMS, Tether, TetherBatch
